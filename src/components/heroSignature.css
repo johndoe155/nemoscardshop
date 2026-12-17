@@ -1,0 +1,88 @@
+/*
+ * Hero signature (components/ui/HeroSignature.tsx), written on scroll by lib/heroSignature.ts.
+ *
+ * The script only ever writes the custom properties below (on .hero-sign) and flips data-state; every look lives here.
+ *   data-state="pending"  the intro has not reached it yet: the CSS defaults (var fallbacks) = nothing drawn, hidden
+ *   data-state="scrub"    being written: the properties are live
+ *   data-state="rest"     finished (and forever after): no inline styles, the final look is declared here
+ *
+ *   --sig-name-o / --sig-flourish-o   stroke-dashoffset of each pen stroke (1 = not drawn, 0 = fully drawn; pathLength is 1)
+ *   --sig-dot, --sig-dot-s            ink dot opacity and scale
+ *   --sig-a, --sig-y                  whole-mark opacity and rise
+ *   --sig-name-v, --sig-flourish-v    visibility of each pen stroke: hidden until its own part of the timeline begins (see .hero-sign__ink)
+ */
+.hero-sign {
+  /* Tokens. The asset's navy ink is made for paper; on the site's near-black it becomes the page's cream, with the brand
+     orange as the thin "pen pressure" line and the ink dot (same orange as the hero's live dot). */
+  --sig-ink: var(--paper);
+  --sig-accent: var(--orange);
+  --sig-k: 1.25; /* stroke weight multiplier: phones draw the 640-wide artwork at ~0.3-0.55x, so the pen is thickened to keep its presence */
+
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: layout style;
+}
+@media (min-width: 1024px) {
+  .hero-sign { --sig-k: 1; }
+}
+
+.hero-sign__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: var(--sig-a, 0);
+  transform: translate3d(0, var(--sig-y, 10px), 0);
+  /* a soft dark halo under the ink (the text-shadow of the hero's cream type): keeps the pen readable over the pale cloud / snow
+     layers of the scene without a visible plate behind it */
+  filter: drop-shadow(0 1px 10px rgb(8 8 8 / 0.55));
+}
+
+.hero-sign__ink {
+  fill: none;
+  stroke: var(--sig-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2; /* one dash as long as the whole path, then a gap that can never wrap back on screen */
+}
+/* With round caps, a path whose dash offset hides it completely (offset = the dash length) still paints a dot at its first point: the
+   dash degenerates to zero length exactly there. So on the hero's copy (the one lib/heroSignature.ts drives) a stroke is not painted
+   at all until its own part of the timeline has begun (the script flips the visibility var), and is always painted once finished.
+   The About copy (aboutSignature.css) gets the same guarantee from its keyframes. */
+.hero-sign__ink--name {
+  stroke-width: calc(var(--sig-k) * 4);
+  stroke-dashoffset: var(--sig-name-o, 1);
+}
+.hero-sign__ink--flourish {
+  stroke-width: calc(var(--sig-k) * 3);
+  stroke-dashoffset: var(--sig-flourish-o, 1);
+}
+.hero-sign[data-hero-sign] .hero-sign__ink--name { visibility: var(--sig-name-v, hidden); }
+.hero-sign[data-hero-sign] .hero-sign__ink--flourish { visibility: var(--sig-flourish-v, hidden); }
+.hero-sign__ink--shade {
+  stroke: var(--sig-accent);
+  opacity: 0.55;
+}
+.hero-sign__ink--shade.hero-sign__ink--name { stroke-width: calc(var(--sig-k) * 1.6); }
+.hero-sign__ink--shade.hero-sign__ink--flourish { stroke-width: calc(var(--sig-k) * 1.2); opacity: 0.5; }
+
+.hero-sign__dot {
+  fill: var(--sig-accent);
+  opacity: var(--sig-dot, 0);
+  transform: scale(var(--sig-dot-s, 0.4));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Finished: the same look as the end of the scrub, with nothing inline. Reduced motion never scrubs (the intro is locked at once),
+   and is repeated here so the finished mark can not depend on script. */
+.hero-sign[data-state='rest'] .hero-sign__svg { opacity: 1; transform: none; }
+.hero-sign[data-state='rest'] .hero-sign__ink { stroke-dashoffset: 0; visibility: visible; }
+.hero-sign[data-state='rest'] .hero-sign__dot { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-sign__svg { opacity: 1; transform: none; }
+  .hero-sign__ink,
+  .hero-sign[data-hero-sign] .hero-sign__ink { stroke-dashoffset: 0; visibility: visible; }
+  .hero-sign__dot { opacity: 1; transform: none; }
+}

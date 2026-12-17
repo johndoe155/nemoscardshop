@@ -1,0 +1,106 @@
+/*
+ * About image: pinned shrink (see lib/useAboutImagePin.ts). Paint-only while it runs: transform and opacity.
+ *
+ *   .about-pin-slot   keeps the image's place in the layout at full size; it never moves, so nothing around it can shift.
+ *                     It is a 4 / 5 portrait at every breakpoint (the founder portrait's ratio), and so is the dock, so the
+ *                     eight frames of the sequence, the stage they sit in and the footprint they dock into all share one
+ *                     aspect ratio. Nothing is ever stretched, and swapping a frame can never change the box.
+ *   .about-pin-frame  the thing that moves. In the flow (absolute in the slot) before and after; position: fixed while pinned,
+ *                     at the rect the script measured (--pin-*). Its z-index lifts it over the text that scrolls behind it;
+ *                     25 sits under the fixed chrome (40+).
+ *   .about-pin-media  the stage: eight stacked, cover-fitted frames. Only opacity changes between them (lib/useAboutImagePin.ts).
+ *   .about-pin-dock   an empty box beneath the "Real Person" block, sized for the shrunken image. The script reads its
+ *                     geometry for the end of the animation, so the scale and the gap are defined here, once.
+ */
+
+.about-pin-scope {
+  --about-pin-aspect: 0.8; /* width / height (4 / 5): the stage, every frame and the dock share it. Slightly taller than wide. */
+  /* The stage's width: the column, but never so wide that the (taller) stage outgrows what the viewport can hold below
+     the fixed navbar and above the bottom clearance the pin keeps, so the whole image is always on screen while it is
+     locked. svh, not vh: stable while a mobile browser's toolbar slides, so it can never cause a shift mid-scroll. */
+  --about-pin-size: min(100%, max(16rem, calc((100svh - 11rem) * var(--about-pin-aspect))));
+  --about-pin-scale: 0.62; /* the shrunken size, as a share of the stage */
+  --about-pin-gap: 2rem; /* text block -> shrunken image: 32px */
+}
+@media (min-width: 768px) {
+  .about-pin-scope {
+    --about-pin-scale: 0.5;
+    --about-pin-gap: 2.5rem; /* 40px */
+  }
+}
+
+.about-pin-slot {
+  position: relative;
+  width: var(--about-pin-size);
+  margin-inline: auto;
+  aspect-ratio: var(--about-pin-aspect);
+}
+
+.about-pin-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+.about-pin-frame[data-pin='pinned'] {
+  position: fixed;
+  inset: auto;
+  top: var(--pin-top, 0px);
+  left: var(--pin-left, 0px);
+  width: var(--pin-w, 100%);
+  height: var(--pin-h, 100%);
+  /* Only while it scales: at rest (before / after) the browser re-rasterises at the true size, so the photo stays crisp. */
+  will-change: transform;
+}
+
+/* Hairline edge + a deep, soft drop: separates the photo from the type passing behind it. Fades in with the scrub. */
+.about-pin-shadow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 1px rgb(245 243 239 / 0.07),
+    0 8px 20px -8px rgb(0 0 0 / 0.6),
+    0 32px 72px -16px rgb(0 0 0 / 0.85);
+}
+
+.about-pin-media {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0a0a0a;
+}
+.about-pin-media > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+  user-select: none;
+  /* Frame 1 is the resting image. Frames 2 to 8 start hidden; the script shows exactly one frame at a time (inline opacity,
+     a hard cut: no transition of any kind), and removing that inline style (reduced motion, teardown) puts the section
+     back to frame 1 alone. */
+  opacity: 0;
+  transition: none;
+}
+.about-pin-media > img:first-child {
+  opacity: 1;
+}
+
+.about-pin-dock {
+  width: calc(var(--about-pin-size) * var(--about-pin-scale));
+  aspect-ratio: var(--about-pin-aspect);
+  margin: var(--about-pin-gap) auto 0;
+  pointer-events: none;
+}
+
+/* Reduced motion: no pin, no shrink. The image stays where it is and the dock reserves nothing. */
+@media (prefers-reduced-motion: reduce) {
+  .about-pin-dock {
+    display: none;
+  }
+}

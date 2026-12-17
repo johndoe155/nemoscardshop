@@ -1,0 +1,422 @@
+/* Footer eraser wipe (components/FooterEraser.tsx, lib/eraserWipe.ts, lib/eraserPath.ts)
+
+   Layers, bottom to top, all inside one fixed full-viewport root portalled to <body>:
+     .ew-canvas   paints the page background wherever the eraser has been. Nothing else on the page is touched.
+     .ew-tail     the one partial polygon the tool is in the middle of, replaced every frame (created by the controller).
+     .ew-sprite   the tool: the eraser icon, or the paint roller while the wipe is being reversed (data-tool). Positioned
+                  by the controller with transform + opacity only.
+     .ew-expand   the expansion's layer (lib/eraserExpand.ts): once the disc has come to rest, scrolling on opens it out as a
+                  circle of the same grey until it covers the screen. Hidden until then. Sits behind the disc, so the N
+                  stays on top of it.
+     .ew-orb      the outro's grey disc (lib/eraserOutro.ts). Hidden until the wipe completes; stays where it comes to
+                  rest until the wipe is reversed.
+     .ew-zoom     the NEMO'S zoom's stage (lib/nemoZoom.ts): once the word is spelled, scrolling on swaps the badge, the word and
+                the paper for one vector stage in which the paper has the letters' faces cut out, and dives into the N. Hidden
+                until then.
+   .ew-restore  the cue shown once the page is fully cleared.
+   z-index 9000: above the navbar (52), progress bar (100), preloader (100) and the hero canvas; below the film grain
+   (9999) and the cursor (99999), so a wiped screen still has the site's grain and the custom cursor on it.
+
+   data-zoom on the root (set by lib/nemoZoom.ts, absent otherwise): the stage is up and the page underneath is the hero.
+
+   data-expand on the root (set by lib/eraserExpand.ts, absent at rest):  expanding | expanded | collapsing
+   --ew-ink on the root (0..1, same source): 0 on the dark page, 1 once the expanding fill has passed under the restore cue.
+
+   data-state on the root:  idle | summoned | erasing | outro | cleared  (set by the controller)
+     idle      hidden entirely (visibility), zero cost.
+     summoned  the sprite is on screen; the page underneath is fully interactive.
+     erasing   the overlay takes pointer events, so the half-erased page can't be clicked through.
+     outro     the wipe is complete and the eraser's outro is playing (disc, bounces, through the right edge and back
+               in from the left). Page inert, overlay still takes the pointer; no restore cue yet.
+     cleared   the restore cue is shown. The page behind is inert (set on <main> by the controller). */
+
+.ew-root {
+  /* What the eraser leaves behind. The footer and the FAQ strip are both #050505, so wiping them reads as the content
+     disappearing, with no tinted edge. Change this one value to retheme the wipe. */
+  --ew-bg: #050505;
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  visibility: hidden;
+  overflow: hidden;
+  contain: layout paint;
+}
+.ew-root:not([data-state='idle']) {
+  visibility: visible;
+}
+.ew-root[data-state='erasing'],
+.ew-root[data-state='outro'],
+.ew-root[data-state='cleared'] {
+  pointer-events: auto;
+  cursor: none; /* the site's custom cursor takes over, as on every other interactive surface */
+}
+
+.ew-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* The tail polygon (lib/eraserWipe.ts, paint()). Same colour as the canvas, drawn right above it. */
+.ew-tail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  fill: var(--ew-bg);
+  stroke: none;
+}
+
+/* Sprite. The element's top-left sits at the anchor (the centre of the eraser's base) via the negative margins, so
+   `transform: translate3d(x, y)` puts the base of the eraser exactly at (x, y) and rotation pivots around it.
+   0.5 and 0.5625 are the anchor's position in the icon's 192 x 152 box (50% across, 71.05% down; box height is 0.7917 of
+   its width, hence 0.7105 x 0.7917 = 0.5625). Both tool icons are drawn in that same 192 x 152 box, so the box is sized
+   by aspect ratio and each tool fills it. */
+.ew-sprite {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--ew-s, 220px);
+  aspect-ratio: 192 / 152;
+  margin-left: calc(var(--ew-s, 220px) * -0.5);
+  margin-top: calc(var(--ew-s, 220px) * -0.5625);
+  transform-origin: 50% 71.05%;
+  will-change: transform, opacity;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.ew-tool {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 71.05%; /* the anchor, so a swap pivots on the ground contact */
+  transition:
+    opacity 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ew-tool svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* One tool at a time. The idle one is parked slightly turned and smaller, so a swap reads as the tool being switched
+   rather than a dissolve. data-tool is written by the controller (eraser forward, roller while restoring). */
+.ew-tool--roller,
+.ew-sprite[data-tool='roller'] .ew-tool--eraser {
+  opacity: 0;
+  transform: scale(0.88) rotate(5deg);
+}
+.ew-sprite[data-tool='roller'] .ew-tool--roller {
+  opacity: 1;
+  transform: none;
+}
+
+/* Outro (lib/eraserOutro.ts, lib/eraserOutroCore.ts). The controller positions it with transform + opacity only, like
+   the sprite. The box is centred on its own origin through negative margins, so a translate3d puts its centre exactly
+   where the physics says it is. The layer carries the translation alone: the rotation and the squash & stretch are
+   variables (--ew-rot, --ew-sx, --ew-sy) that .ew-orb__body turns into its own transform, so the disc is painted at its
+   real on-screen size every frame, never a bitmap resampled by the compositor (that is what softens an N).
+
+   The badge tokens (surface, ring, N colours) are shared with the section orbs: components/orbBadge.css.
+   The disc is styled as the Nemo follower's corner badge (Providers.tsx: 1px border-[#FF4D00]/20, rounded-full, the N mark
+   at half the diameter): a flat tile in the eraser's front-face grey (--paper-dim), a faint orange hairline ring, the
+   black-N mark. The badge is 20px, so its 1px border is 5% of the diameter (0.1 in the 2-unit viewBox) and its p-1 +
+   border leave the mark half the diameter. The only extra is a warm bloom behind it (the same trick as the hoodie glow in
+   the founder section, and the follower's own orange drop-shadow). */
+.ew-orb {
+  --ew-r: 56px; /* the outro sets the real radius from the sprite size */
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--ew-r) * 2);
+  height: calc(var(--ew-r) * 2);
+  margin: calc(var(--ew-r) * -1) 0 0 calc(var(--ew-r) * -1);
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+  pointer-events: none;
+  /* idle: gone. Leaving mid-sequence (a reverse) it fades out quickly rather than cutting. */
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.18s cubic-bezier(0.76, 0, 0.24, 1),
+    visibility 0s linear 0.18s;
+}
+.ew-orb:not([data-phase='idle']) {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
+/* The sequence has ended and the disc is not going anywhere: the outro lands it on whole device pixels (a plain 2D
+   translate) and this drops the layer hint, so the browser paints it as ordinary content at its exact size. */
+.ew-orb[data-still] {
+  will-change: auto;
+}
+.ew-orb::before {
+  content: '';
+  position: absolute;
+  inset: -80%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 77 0 / 0.3),
+    rgb(255 77 0 / 0.1) 55%,
+    rgb(255 77 0 / 0)
+  );
+  opacity: calc(var(--ew-halo, 0) * var(--ew-bloom, 1)); /* --ew-bloom: the expansion fades the bloom out (lib/eraserExpand.ts) */
+  pointer-events: none;
+}
+.ew-orb__body {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 50%;
+  /* The outro's rotation (the eraser's lean while it collapses) and squash & stretch about the disc's centre. Painted
+     into the orb's layer at the true scale on every frame, so edges and the N stay sharp while it deforms. */
+  transform: rotate(var(--ew-rot, 0rad)) scale(var(--ew-sx, 1), var(--ew-sy, 1));
+}
+/* Both layers draw the outro's single morphing path (see <defs> in FooterEraser.tsx); the path itself carries no paint,
+   so each <use> supplies its own. */
+.ew-orb__fill {
+  fill: var(--orb-badge-surface, var(--paper-dim, #d8d5d0));
+  stroke: none;
+}
+.ew-orb__rim {
+  fill: none;
+  stroke: var(--orb-badge-rim, rgb(255 77 0 / 0.2));
+  stroke-width: var(--orb-badge-rim-width, 0.10526); /* 0.1 after the 0.95 inset: the badge's 1px border at 20px */
+  stroke-linejoin: round;
+}
+/* The N arrives with the disc: it follows the same halo clock the outro already writes (0 -> 0.5 over the morph), so it
+   is fully in by the time the shape is a circle. At rest (idle, fading out after a reverse) it simply stays put. */
+.ew-orb:not([data-phase='idle']) .ew-orb__mark {
+  opacity: clamp(0, calc(var(--ew-halo, 0) * 2), 1);
+}
+
+/* Expansion (lib/eraserExpand.ts). A full-viewport SVG behind the badge; the controller writes the circle's centre and radius
+   every frame, so the fill is always a true circle and is redrawn as a vector at its real size, never a stretched bitmap.
+   Its two circles are the resting badge's own disc and hairline, drawn from the same tokens (orbBadge.css), so the hand-over
+   from the small disc is invisible. While it is on, the badge's own disc and ring step aside (data-expand) and only the N
+   remains, resized through --ew-r. The outline thins to nothing as the fill grows (stroke-width / opacity, written by the
+   controller). No pointer events: the overlay root already owns the pointer. */
+.ew-expand {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.ew-expand[data-on] {
+  visibility: visible;
+}
+.ew-expand__fill {
+  fill: var(--orb-badge-surface, var(--paper-dim, #d8d5d0));
+  stroke: none;
+  shape-rendering: geometricPrecision;
+}
+.ew-expand__rim {
+  fill: none;
+  stroke: var(--orb-badge-rim, rgb(255 77 0 / 0.2));
+  stroke-linejoin: round;
+  shape-rendering: geometricPrecision;
+}
+.ew-orb[data-expand='on'] .ew-orb__fill,
+.ew-orb[data-expand='on'] .ew-orb__rim {
+  display: none;
+}
+
+/* NEMO'S (components/ui/NemoWord.tsx, lib/nemoWord.ts). E M O ' S sit inside the badge, on its centre, in units of the N's height
+   (--ew-u, set on the element); the N itself (the orb's body) glides left to its slot via the `translate` property, which
+   composes with the outro's own transform. The controller writes only translate / rotate / opacity per glyph, and clears
+   them at rest so the settled word is painted exactly once, at its true size. */
+.ew-word {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  /* Shifted from the badge's centre to where the word sits (--ew-wx / --ew-wy, written by lib/nemoWord.ts). */
+  translate: var(--ew-wx, 0px) var(--ew-wy, 0px);
+  pointer-events: none;
+  visibility: hidden;
+}
+.ew-word[data-on] {
+  visibility: visible;
+}
+/* Never outlive the badge: idle means gone, whatever the controller last wrote. */
+.ew-orb[data-phase='idle'] .ew-word {
+  visibility: hidden !important;
+}
+.ew-word__g {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  transform-origin: 50% 100%;
+}
+.ew-word[data-moving] .ew-word__g {
+  will-change: transform, opacity;
+}
+.ew-word__g img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* NEMO'S zoom (lib/nemoZoom.ts). One full-viewport SVG above the badge. From the moment it is up (data-zoom) it is the whole picture:
+   the cleared page (canvas), the paper circle, the badge and the word all step aside, so the live hero underneath (the page has
+   been taken to the top and the hero's intro rewound to its start) shows through the faces cut out of the paper.
+   The paper is the badge's own surface token, the same grey the expansion filled the screen with, so the swap is invisible. */
+.ew-zoom {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.ew-zoom__paper {
+  fill: var(--orb-badge-surface, var(--paper-dim, #d8d5d0));
+}
+.ew-zoom__world {
+  shape-rendering: geometricPrecision;
+}
+.ew-root[data-zoom] .ew-zoom {
+  visibility: visible;
+}
+.ew-root[data-zoom] .ew-canvas,
+.ew-root[data-zoom] .ew-tail,
+.ew-root[data-zoom] .ew-expand,
+.ew-root[data-zoom] .ew-orb,
+.ew-root[data-zoom] .ew-orb * {
+  visibility: hidden !important; /* still laid out: the stage reads their boxes when the window is resized */
+}
+/* One way: the restore cue goes, and does not come back. */
+.ew-root[data-zoom][data-state] .ew-restore {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 14px);
+  pointer-events: none;
+  transition:
+    opacity 0.35s cubic-bezier(0.76, 0, 0.24, 1),
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.35s;
+}
+
+/* Restore cue. Same vocabulary as the footer: 1px hairline, Mona Sans micro-label at 0.2em tracking, the orange
+   circle-arrow of the CTA (here as a 1px ring that fills on hover). Same easing as the site's wipes. */
+.ew-restore {
+  position: absolute;
+  left: 50%;
+  bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 20px));
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 22px 7px 7px;
+  background: transparent;
+  border: 1px solid rgb(245 243 239 / 0.14);
+  color: rgb(245 243 239 / 0.7);
+  /* --ew-ink (0 on the dark page, 1 once the expanding fill has passed under the cue): cream ink on the dark page becomes
+     near-black ink on the paper fill, so the cue stays legible and the same weight throughout. The plain values above are
+     the fallback for a browser without color-mix. */
+  border-color: color-mix(in srgb, rgb(8 8 8 / 0.2) calc(var(--ew-ink, 0) * 100%), rgb(245 243 239 / 0.14));
+  color: color-mix(in srgb, rgb(8 8 8 / 0.74) calc(var(--ew-ink, 0) * 100%), rgb(245 243 239 / 0.7));
+  font-family: var(--font-mono, 'Mona Sans', ui-sans-serif, system-ui, sans-serif);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 14px);
+  pointer-events: none;
+  transition:
+    opacity 0.7s cubic-bezier(0.76, 0, 0.24, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.4s cubic-bezier(0.76, 0, 0.24, 1),
+    color 0.4s cubic-bezier(0.76, 0, 0.24, 1);
+}
+.ew-root[data-state='cleared'] .ew-restore {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+  /* wait for the eraser to be gone before the cue arrives */
+  transition-delay: 0.35s, 0.35s, 0s, 0s;
+}
+.ew-restore__dot {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgb(255 77 0 / 0.5);
+  border-radius: 50%;
+  color: var(--orange, #ff4d00);
+  transition:
+    background-color 0.5s cubic-bezier(0.76, 0, 0.24, 1),
+    border-color 0.5s cubic-bezier(0.76, 0, 0.24, 1),
+    color 0.5s cubic-bezier(0.76, 0, 0.24, 1);
+}
+.ew-restore__dot svg {
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ew-restore:hover,
+.ew-restore:focus-visible {
+  border-color: rgb(255 77 0 / 0.4);
+  color: var(--paper, #f5f3ef);
+  color: color-mix(in srgb, #080808 calc(var(--ew-ink, 0) * 100%), var(--paper, #f5f3ef));
+}
+.ew-restore:hover .ew-restore__dot,
+.ew-restore:focus-visible .ew-restore__dot {
+  background: var(--orange, #ff4d00);
+  border-color: var(--orange, #ff4d00);
+  color: #fff;
+}
+.ew-restore:hover .ew-restore__dot svg,
+.ew-restore:focus-visible .ew-restore__dot svg {
+  transform: translateY(-1px);
+}
+/* The site-wide focus ring (globals.css) is a 2px orange outline at 3px offset; keep it, it fits the hairline. */
+
+/* Visually hidden live region. */
+.ew-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* While the eraser owns the scroll. Lenis is stopped and the controller swallows wheel / touch / keys; this stops the
+   browser's own overscroll effects (pull to refresh, bounce) on top. It deliberately does not touch `overflow`: hiding
+   it removes a classic scrollbar, which re-lays-out the page (a layout jump) and takes away the scrollbar drag that the
+   controller treats as "the page moved away: reset". */
+html[data-ew-lock] {
+  overscroll-behavior-y: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The controller never engages under reduced motion; this only guards a stray state. */
+  .ew-root {
+    display: none;
+  }
+}

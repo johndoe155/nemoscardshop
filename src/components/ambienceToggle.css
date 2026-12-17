@@ -1,0 +1,269 @@
+/* Background-sound toggle (components/AmbienceToggle.tsx, lib/ambience.ts)
+
+   One small paper-white disc, fixed bottom-right. While the track is audible it sends out two hairline rings, one
+   after the other, then takes a short breath before the next pair:
+
+        t=0.00s    ring A starts expanding
+        t=0.30s    ring B starts (staggered)
+        t=1.35s    ring A has finished          } both rings are gone before they stop moving: the
+        t=1.65s    ring B has finished          } fade completes at 54% of the cycle, the travel at 60%
+        t=1.65–2.25s  breath (nothing on screen but the disc)
+        t=2.25s    ring A starts again …
+
+   State language (no glyph, the disc itself is the control):
+        on        solid disc
+        off       hollow disc: same size and edge, fill withdrawn, a touch smaller
+        pending   the disc breathes in opacity until sound is actually audible (data-pending)
+
+   Hit area vs. visual: the <button> is a 44px transparent target (WCAG / Apple minimum); the disc is its ::before and
+   the only thing that scales on hover/press. Rings are siblings, centred on the same point.
+
+   Rings, how they are drawn: each ring is built at its FINAL diameter with a true 1px border and animated from
+   scale(1/S) up to 1. A ring that grows by scaling a small element up would scale its own border with it (1px → ~3px,
+   blurry); this way the stroke is rasterised once at full size, stays crisp, and is thinnest at birth. Both
+   animations are transform / opacity only, so they run on the compositor and keep their cadence while the page's
+   WebGL work is saturating the main thread.
+
+   Every ring runs TWO animations on one cycle-length timeline: `amb-ring-grow` (transform only) and `amb-ring-fade`
+   (opacity only). Separate keyframes, separate easing: the ring travels on the site's soft ease-out (most of the
+   distance in the first third) while the opacity falls away on its own curve and reaches zero before the motion ends.
+   Each cycle is one iteration: 60% is expansion, the remaining 40% is the held breath, so the gap needs no JS timers.
+   An iteration delay only offsets the first run, so ring B stays 0.3s behind ring A on every loop.
+
+   Stack: z-index 10000 sits above the page, the footer eraser overlay (9000) and the film grain (9999), and below
+   the custom cursor (99998/99999) and the easter-egg banner (99999). It lives outside <main>, so it stays usable
+   while the page underneath is inert. */
+
+.amb-toggle {
+  --amb-paper: var(--paper, #f5f3ef);
+  --amb-ink: var(--bg, #080808);
+  --amb-out: cubic-bezier(0.22, 1, 0.36, 1);   /* the site's soft ease-out */
+  --amb-ease: cubic-bezier(0.45, 0.05, 0.25, 1); /* the site's standard ease */
+
+  --amb-core: 18px;           /* the visible disc */
+  --amb-hit: 44px;            /* the tappable box around it */
+  --amb-inset: 1.75rem;       /* viewport edge → disc centre. Must stay > ring reach (core * scale / 2) so rings are never clipped */
+  --amb-ring-scale: 2.7;      /* ring end diameter = core * scale */
+  --amb-ring-line: 1px;
+  --amb-ring-peak: 0.46;      /* ring opacity at its brightest */
+  --amb-cycle: 2.25s;         /* ring A start → ring A start again. The literal 4% / 54% / 60% stops below assume this 60% run */
+  --amb-stagger: 0.3s;        /* ring B starts this long after ring A */
+  --amb-s: 1;                 /* disc scale: state / hover / press */
+
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + var(--amb-inset) - var(--amb-hit) / 2);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--amb-inset) - var(--amb-hit) / 2);
+  z-index: 10000;
+
+  display: grid;
+  place-items: center;
+  width: var(--amb-hit);
+  height: var(--amb-hit);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--amb-paper);
+  cursor: pointer;
+
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+@media (min-width: 768px) {
+  .amb-toggle {
+    --amb-core: 20px;
+    --amb-inset: 2rem;
+  }
+}
+
+/* ── Disc ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* Three shadows, always the same three, so on ⇄ off only has to cross-fade the fill:
+   1. inset paper ring: invisible while the fill is paper, becomes the hollow edge when the fill is withdrawn
+   2. 1px dark hairline: keeps the disc legible on the paper-coloured sections
+   3. soft drop: lifts it off the dark ones */
+.amb-toggle::before {
+  content: '';
+  position: relative; /* above the rings */
+  z-index: 1;
+  display: block;
+  width: var(--amb-core);
+  height: var(--amb-core);
+  border-radius: 50%;
+  background-color: var(--amb-paper);
+  box-shadow:
+    inset 0 0 0 1.5px var(--amb-paper),
+    0 0 0 1px rgb(8 8 8 / 0.16),
+    0 2px 10px rgb(0 0 0 / 0.28);
+  transform: scale(var(--amb-s));
+  transition:
+    transform 0.5s var(--amb-out),
+    background-color 0.35s var(--amb-ease);
+}
+
+/* Off: hollow and slightly smaller. */
+.amb-toggle[data-on='false'] {
+  --amb-s: 0.86;
+}
+.amb-toggle[data-on='false']::before {
+  background-color: rgb(245 243 239 / 0);
+}
+
+@media (hover: hover) {
+  .amb-toggle:hover {
+    --amb-s: 1.14;
+  }
+  .amb-toggle[data-on='false']:hover {
+    --amb-s: 1;
+  }
+}
+.amb-toggle:active,
+.amb-toggle[data-on='false']:active {
+  --amb-s: 0.9;
+}
+
+/* Keyboard focus: two-tone so it reads on both the dark sections and the paper ones, drawn around the disc (not the
+   44px box). The transparent outline is what forced-colors / high-contrast modes (which drop box-shadow) fall back to. */
+.amb-toggle:focus {
+  outline: none;
+}
+.amb-toggle:focus-visible::before {
+  outline: 2px solid transparent;
+  outline-offset: 5px;
+  box-shadow:
+    inset 0 0 0 1.5px var(--amb-paper),
+    0 0 0 3px var(--amb-ink),
+    0 0 0 5px var(--amb-paper);
+}
+
+/* Sound is wanted but not audible yet (buffering / start in flight, see data-pending in AmbienceToggle.tsx): the disc
+   breathes. The delay keeps it from flashing on a normal start, which is audible within a few dozen ms. */
+.amb-toggle[data-pending='true']::before {
+  animation: amb-disc-pending 1.2s var(--amb-ease) 0.3s infinite;
+}
+@keyframes amb-disc-pending {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* ── Rings ────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.amb-ring {
+  --amb-ring-d: calc(var(--amb-core) * var(--amb-ring-scale));
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: var(--amb-ring-d);
+  height: var(--amb-ring-d);
+  margin: calc(var(--amb-ring-d) / -2) 0 0 calc(var(--amb-ring-d) / -2);
+  border: var(--amb-ring-line) solid var(--amb-paper);
+  border-radius: 50%;
+  /* A faint dark edge on both sides of the line: invisible on the dark sections, keeps the ring readable on paper. */
+  box-shadow:
+    0 0 0 0.5px rgb(8 8 8 / 0.2),
+    inset 0 0 0 0.5px rgb(8 8 8 / 0.2);
+  opacity: 0;
+  transform: scale(calc(1 / var(--amb-ring-scale)));
+  pointer-events: none;
+}
+.amb-ring--a {
+  --amb-delay: 0s;
+}
+.amb-ring--b {
+  --amb-delay: var(--amb-stagger);
+}
+
+/* Only while audible. Removing data-pulse drops the animation and the ring snaps back to opacity 0, so toggling
+   off / pausing / backgrounding leaves nothing behind, and the next start begins a fresh cycle at ring A. */
+.amb-toggle[data-pulse='true'] .amb-ring {
+  will-change: transform, opacity;
+  animation:
+    amb-ring-grow var(--amb-cycle) linear var(--amb-delay) infinite backwards,
+    amb-ring-fade var(--amb-cycle) linear var(--amb-delay) infinite backwards;
+}
+
+/* Motion: transform only. 0–60% of the cycle is the expansion (soft ease-out); 60–100% is the held breath. */
+@keyframes amb-ring-grow {
+  0% {
+    transform: scale(calc(1 / var(--amb-ring-scale)));
+    animation-timing-function: var(--amb-out);
+  }
+  60%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Opacity: its own curve. A very short ramp in (so the ring never pops), then a steady dissolve that reaches zero at
+   54%, a beat BEFORE the ring finishes travelling, so it is gone as it stops instead of arriving and sitting there. */
+@keyframes amb-ring-fade {
+  0% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  4% {
+    opacity: var(--amb-ring-peak);
+    animation-timing-function: var(--amb-ease);
+  }
+  54%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────────────────────────────────────────── */
+/* No travel, no scaling, no hover/press motion. While audible, two still rings (at fixed radii: 1.7× and 2.3× the
+   disc) breathe in opacity only, same A→B stagger and the same short break, so "sound is on" is still legible
+   without anything moving. The pending breath is opacity-only and stays. */
+@media (prefers-reduced-motion: reduce) {
+  .amb-toggle {
+    --amb-s: 1 !important;
+  }
+  .amb-toggle[data-on='false'] {
+    --amb-s: 0.86 !important;
+  }
+  .amb-toggle::before {
+    transition: background-color 0.35s var(--amb-ease);
+  }
+  .amb-ring {
+    transform: none;
+  }
+  .amb-ring--a {
+    --amb-ring-d: calc(var(--amb-core) * 1.7);
+  }
+  .amb-ring--b {
+    --amb-ring-d: calc(var(--amb-core) * 2.3);
+  }
+  .amb-toggle[data-pulse='true'] .amb-ring {
+    will-change: opacity;
+    animation: amb-ring-breathe var(--amb-cycle) var(--amb-ease) var(--amb-delay) infinite backwards;
+  }
+  @keyframes amb-ring-breathe {
+    0% {
+      opacity: 0;
+    }
+    24% {
+      opacity: calc(var(--amb-ring-peak) * 0.7);
+    }
+    54%,
+    100% {
+      opacity: 0;
+    }
+  }
+}
+
+@media print {
+  .amb-toggle {
+    display: none;
+  }
+}

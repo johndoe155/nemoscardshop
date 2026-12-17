@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck · Test · Lint · Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test
+
+      # Gating. The React Compiler's render-performance rules are scoped to the imperative 3D/motion
+      # files (see eslint.config.mjs) where they are correct-by-design, so what remains here is
+      # actionable: zero errors, and warnings tracked as a budget rather than a gate.
+      - name: Lint
+        run: npm run lint
+
+      # `next build` is the only check that catches server/client boundary mistakes, invalid route
+      # handler exports and missing Suspense for useSearchParams. It runs with dummy values so no
+      # real secret is needed: every integration entry point degrades to a 503 without its keys.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NODE_ENV: production
+
+  # The inventory / stock-hold logic that decides whether a piece can be sold lives in Postgres
+  # functions, where no unit test can reach it. These are the behavioural tests for those functions
+  # (all-or-nothing cart holds, per-line release, rollback of a reservation when the order write
+  # fails, and the grants that keep `anon` out). They used to run only by hand, so a broken migration
+  # was discovered in production. Plain Postgres is enough: the schema touches no Supabase-only
+  # object, only the three roles Supabase creates for you.
+  db-smoke:
+    name: Database smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make sure psql is available
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+
+      # Supabase creates these roles in every project; a plain Postgres does not, and every
+      # `grant` / `revoke` in the migrations names them.
+      - name: Create the Supabase roles
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          SQL
+
+      - name: Apply every migration, in order
+        run: |
+          for f in supabase/migrations/*.sql; do
+            echo "→ $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+
+      - name: Run the smoke tests
+        run: npm run db:test

@@ -1,0 +1,77 @@
+/* Footer grid (components/FooterEraser.tsx, lib/footerGrid.ts, lib/footerGridCore.ts)
+
+   The background of the NEMO'S page. Stack inside .ew-root, bottom to top: .ew-expand (the paper's disc), .ew-grid, .ew-orb (the N
+   and the word), so the lettering is always above it. The grid is clipped to the disc by the controller as it opens out
+   (lib/eraserExpand.ts), so it belongs to the paper from the first frame; its lines are a plain CSS background and are never animated.
+   It has no pointer events: the listeners are on the window and passive (lib/footerGrid.ts).
+
+   Palette: the site's tokens only. Lines are the ink (--bg) at low alpha on the paper; a filled cell is --orange with marks in
+   --paper, --orange-muted and --bg.
+
+   Once the NEMO'S zoom starts (data-zoom on the root) the grid steps aside and the zoom's stage draws the same lines itself,
+   cut by the same windows (lib/nemoZoom.ts), so the hand-over is invisible. */
+
+.ew-root {
+  --ew-grid-line: rgb(8 8 8 / 0.16);
+}
+
+.ew-grid {
+  --ew-gs: 64px; /* cell, and the first line's place: written by lib/footerGrid.ts */
+  --ew-gx: 0px;
+  --ew-gy: 0px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.ew-grid[data-on] {
+  visibility: visible;
+}
+.ew-root[data-zoom] .ew-grid {
+  visibility: hidden;
+}
+
+.ew-grid__fills,
+.ew-grid__lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* Lines above the fills, as in the reference: the cells' borders stay readable through a filled cell. */
+.ew-grid__lines {
+  background-image:
+    linear-gradient(to right, var(--ew-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ew-grid-line) 1px, transparent 1px);
+  background-size: var(--ew-gs) var(--ew-gs);
+  background-position: var(--ew-gx) var(--ew-gy);
+}
+
+.ew-grid__cell {
+  position: absolute;
+  pointer-events: none;
+  contain: strict;
+  will-change: clip-path;
+}
+.ew-grid__cell svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ew-grid__cell .b {
+  fill: var(--orange, #ff4d00);
+}
+.ew-grid__cell .l {
+  fill: var(--paper, #f5f3ef);
+}
+.ew-grid__cell .w {
+  fill: var(--orange-muted, #ff8a50);
+}
+.ew-grid__cell .k {
+  fill: var(--bg, #080808);
+}
+
+/* The zoom stage's copy of the lines (lib/nemoZoom.ts). */
+.ew-zoom__gridline {
+  fill: var(--ew-grid-line, rgb(8 8 8 / 0.16));
+}

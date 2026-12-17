@@ -1,0 +1,12 @@
+/*
+ * The "MY WHY" headline: one line, as wide as its box (the text column). lib/useFitText.ts sets the exact font-size from the
+ * font's real metrics; until it runs, the container-query size below stands in (a safe estimate of the text's width in em in Syne ExtraBold, so it never
+ * overflows). The box is a size container only so that cqw means "the width of this headline's own box".
+ */
+.about-who-wrap {
+  container-type: inline-size;
+}
+.about-who {
+  font-size: calc(100cqw / 8.5);
+  white-space: nowrap;
+}

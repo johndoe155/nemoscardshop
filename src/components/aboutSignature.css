@@ -1,0 +1,64 @@
+/*
+ * About signature: a smaller copy of the hero's mark (components/ui/HeroSignature.tsx, placement="about"), written once.
+ * lib/useAboutSignature.ts flips data-state on the mark; the look of every state lives here and in heroSignature.css.
+ *
+ *   data-state="pending"  (markup default) nothing drawn, hidden: heroSignature.css's var fallbacks, no custom properties set
+ *   data-state="play"     the mark has scrolled fully into view: the pen strokes play once (keyframes below)
+ *   data-state="rest"     finished (and forever after): heroSignature.css's finished look, which the last keyframes equal exactly
+ *
+ * Size: the hero draws the mark about 350-545px wide from lg up (and ~250-340px on phones). This is ~65-70% of that, so it
+ * stays clearly smaller but legible. The box keeps the artwork's 640:260 ratio, so the svg fills it with no letterboxing.
+ * The artwork has ~8% empty margin left of the first stroke, so the box is pulled left by that much (optical alignment
+ * with the paragraph above; the svg is overflow: visible).
+ */
+.about-sign {
+  --about-sign-w: min(13rem, 100%);
+  width: var(--about-sign-w);
+  margin-left: calc(var(--about-sign-w) * -0.08);
+  margin-top: 2rem;
+  aspect-ratio: 640 / 260;
+}
+@media (min-width: 1024px) {
+  .about-sign {
+    --about-sign-w: min(clamp(15rem, 23vw, 23rem), 100%);
+    margin-top: 2.5rem;
+  }
+}
+
+/* The same clock as the hero's (name, then flourish, then the ink dot; HERO_SIGNATURE in heroConfig.ts), played in seconds
+   instead of scroll: 4.2 units scaled to 2.8s. The delays are the hero's window starts, the easings its house curves. */
+@keyframes about-sign-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: none; }
+}
+/* `visibility` is hidden on the first keyframe, and `both` fill applies it during the delay: a fully undrawn round-capped stroke would
+   otherwise paint a dot at its start (see .hero-sign__ink in heroSignature.css), which the flourish showed for its whole 1.6s delay. */
+@keyframes about-sign-draw {
+  from { stroke-dashoffset: 1; visibility: hidden; }
+  to { stroke-dashoffset: 0; visibility: visible; }
+}
+@keyframes about-sign-dot {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+}
+
+.hero-sign[data-state='play'] .hero-sign__svg {
+  animation: about-sign-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero-sign[data-state='play'] .hero-sign__ink--name {
+  animation: about-sign-draw 1.73s cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.hero-sign[data-state='play'] .hero-sign__ink--flourish {
+  animation: about-sign-draw 0.93s cubic-bezier(0.22, 1, 0.36, 1) 1.6s both;
+}
+.hero-sign[data-state='play'] .hero-sign__dot {
+  animation: about-sign-dot 0.45s cubic-bezier(0.22, 1, 0.36, 1) 2.6s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-sign[data-state='play'] .hero-sign__svg,
+  .hero-sign[data-state='play'] .hero-sign__ink,
+  .hero-sign[data-state='play'] .hero-sign__dot {
+    animation: none;
+  }
+}

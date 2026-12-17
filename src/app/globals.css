@@ -1,0 +1,1169 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────────────────────────────────────────
+   Self-hosted type: files live in /public/fonts.
+
+   --font-display → Syne      variable wght 400–800, latin subset (from @fontsource-variable/syne).
+                              Same weight range the old Google Fonts request asked for (400–800).
+   --font-body  → Manrope     variable wght 200–800, one file per unicode subset. Subsets mirror what
+                              Google served for the previous face (latin / latin-ext / vietnamese);
+                              the browser only fetches the ones a page's text actually needs, which is
+                              the ~25 KB latin file for this site.
+   --font-mono  → Mona Sans   one variable file, weight axis 200–900. It used to be declared as two
+                              faces — Regular for 400–500 and Medium for 600–700 — so that a 700 slot
+                              resolved to a real Medium instead of a browser-synthesised faux bold; one
+                              variable file gives every weight natively, with no faux bold anywhere.
+                              The files are the upstream woff2s (SIL OFL), copied into public/fonts by
+                              `npm run fonts` from the pinned @fontsource-variable packages, so do not
+                              rename the family. To use the design bundle's own builds instead, drop
+                              them in at the same paths.
+
+   font-display is `swap` everywhere. layout.tsx preloads the three faces every page paints above the
+   fold, and the *Fallback faces below size-match Arial to them so the swap barely moves the layout.
+   ───────────────────────────────────────────────────────────────────────────────────────────────── */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope/manrope-vietnamese-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope/manrope-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope/manrope-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Mona Sans';
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url('/fonts/mona-sans/mona-sans-latin-wght-normal.woff2') format('woff2-variations');
+}
+@font-face {
+  font-family: 'Syne';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/syne/syne-latin-wght-normal.woff2') format('woff2-variations');
+}
+@font-face {
+  font-family: 'Manrope Fallback';
+  src: local('Arial');
+  size-adjust: 102%;
+  ascent-override: 104.5%;
+  descent-override: 29.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  src: local('Arial');
+  size-adjust: 100%;
+  ascent-override: 109%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}
+
+:root {
+  --bg: #080808;
+  --bg-soft: #101010;
+  --paper: #F5F3EF;
+  --paper-dim: #D8D5D0;
+  --orange: #FF4D00;
+  --orange-muted: #FF8A50;
+  --slab: #1A1A1A;
+  --slab-border: #2A2A2A;
+  --grid-line: rgba(255,255,255,0.06);
+  --foil-1: #FF4D00;
+  --foil-2: #00E5FF;
+  --foil-3: #FFE600;
+  --foil-4: #FF00E5;
+
+  /* Fluid type scale — continuous, no breakpoint jumps.
+     Slopes/offsets are fitted to the sizes the site already had at
+     375 / 768 / 1920 so nothing shrinks on common screens; the ceilings
+     are tuned to where the old uncapped vw sizes actually started to
+     look absurd (~2600px+), so big monitors keep the imposing hero and
+     only true ultrawide/4K gets tamed. */
+  --fs-display: clamp(2.9rem, 1.2rem + 7.5vw, 13.5rem);      /* hero */
+  --fs-display-md: clamp(3rem, 2.4rem + 5vw, 11.5rem);        /* feature h2 */
+  --fs-h2: clamp(2.8rem, 1.8rem + 4.2vw, 9.5rem);             /* section h2 */
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The label/data slot (--font-mono, now Mona Sans) is full of counters, prices, dates and percentages that tick or
+   sit in columns. The previous monospace face gave equal-width figures for free; Mona Sans ships proportional ones by default
+   (a "1" is ~58% as wide as a "0"), which would make every count-up shimmy. So tabular figures are forced here,
+   on the utility and on the four hand-written classes that use the same slot. */
+.font-mono,
+.vertical-rail,
+.custom-cursor.hover::after,
+.fm-tag,
+.ew-restore {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring system — one on-brand ring everywhere: nav, CTAs, cards, inputs.
+   Only paints for keyboard focus (:focus-visible), never for pointer clicks. */
+.magnetic-btn:focus-visible,
+.nav-link:focus-visible,
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-paper: var(--paper);
+  --color-orange: var(--orange);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  /* Token name kept so the ~400 `font-mono` call-sites don't churn: it is the site's uppercase micro-label / data / input
+     slot, resolved in layout.tsx (Mona Sans). It is no longer a monospace face. */
+  --font-mono: var(--font-mono);
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar { display: none; }
+
+html {
+  background: var(--bg);
+  color: var(--paper);
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+body {
+  background: var(--bg);
+  color: var(--paper);
+  font-family: var(--font-body), sans-serif;
+  /* Matches Phylax: base weight 500, and no -webkit-font-smoothing / text-rendering overrides
+     (grayscale antialiasing thins Manrope noticeably on macOS). */
+  font-weight: 500;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+/* Custom selection */
+::selection {
+  background: var(--orange);
+  color: white;
+}
+
+/* Lenis */
+html.lenis, html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+.lenis.lenis-scrolling iframe {
+  pointer-events: none;
+}
+
+/* Grain */
+.grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+}
+
+/* Slab Frame Base */
+.slab-frame {
+  background: var(--slab);
+  border: 1px solid var(--slab-border);
+  position: relative;
+  overflow: hidden;
+}
+.slab-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 8px solid transparent;
+  border-image: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.01)) 1;
+  pointer-events: none;
+  z-index: 2;
+}
+.slab-frame::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+  z-index: 3;
+}
+
+/* Mobile fit: SplitType renders each character of the hero title as its
+   own inline box (needed for the per-letter reveal animation). Without
+   this, a narrow viewport can cause the browser to wrap a long word (e.g.
+   "Touch") between two of those character boxes instead of moving the
+   whole word to the next line. Forcing the word wrapper to stay on one
+   line keeps whole words intact. */
+.hero-title .word {
+  white-space: nowrap;
+}
+
+/* Base size lives here (not inline). The title's column is a size container
+   (.hero-title-wrap) so the headline scales to fill that column edge to edge
+   on every screen, phone to desktop, instead of using fixed viewport steps.
+   Widest word ("TOUCH" in Syne Black, -0.04em tracking) measures ~6.09em, so
+   column width / 6.25 fills ~97% of the column and leaves a hair of clearance
+   for the h1's overflow-hidden. The vh cap keeps it from out-growing short
+   landscape screens. The first declaration is a fallback for browsers
+   without container query units. */
+.hero-title-wrap {
+  container-type: inline-size;
+}
+.hero-title {
+  font-size: min(var(--fs-display), 13.5vw);
+  font-size: min(calc(100cqw / 6.25), 26vh);
+}
+
+/* Foil text */
+.foil-text {
+  background: linear-gradient(100deg, var(--foil-1), var(--foil-2), var(--foil-3), var(--foil-4), var(--foil-1));
+  background-size: 200% 200%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: foilShift 4s linear infinite;
+}
+@keyframes foilShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+/* Magnetic button */
+.magnetic-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  color: var(--bg);
+  font-family: var(--font-body);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  isolation: isolate;
+  transition: color 0.3s;
+}
+.magnetic-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.6s cubic-bezier(0.76, 0, 0.24, 1);
+  z-index: -1;
+}
+.magnetic-btn:hover::before {
+  transform: scaleX(1);
+}
+.magnetic-btn:hover {
+  color: white;
+}
+.magnetic-btn--dark {
+  background: var(--slab);
+  color: var(--paper);
+  border: 1px solid var(--slab-border);
+}
+.magnetic-btn--dark:hover {
+  border-color: var(--orange);
+}
+
+/* Adaptive sticky elements (N tile + "Start Forging"). Same idea as Phylax: cream drawn with `mix-blend-mode: difference`
+   shows the inverse of whatever is behind it, per pixel, every frame - DOM, images, video and the WebGL canvas alike.
+   Nothing is sampled, observed or tracked in JS.
+   - `.tone-blend` must be a direct, un-transformed `fixed` child of the page root (a blend only sees its own stacking context).
+   - `.tone-label` blends against the button's cream fill, so the label is a knock-out that shows the page through it.
+   HERO GATE (lib/heroGate.ts): the inversion is armed only while <html data-past-hero> is set, i.e. once the hero has fully
+   scrolled clear of the sticky elements. Without it everything below is the pristine baseline: cream tile / cream button,
+   ink label, `mix-blend-mode: normal`. On the dark page just below the hero the two looks differ by ~3% luminance, so
+   crossing the boundary is visually seamless. */
+.tone-blend {
+  mix-blend-mode: normal;
+}
+.tone-tile {
+  background: var(--paper);
+}
+.magnetic-btn--adaptive {
+  background: var(--paper);
+  color: var(--bg);
+}
+.tone-label {
+  mix-blend-mode: normal;
+  color: var(--bg);
+}
+html[data-past-hero] .tone-blend {
+  mix-blend-mode: difference;
+  color: var(--paper);
+}
+html[data-past-hero] .tone-label {
+  mix-blend-mode: difference;
+  color: var(--paper);
+}
+/* Hovering the button shows its orange wipe + white label untouched (no inversion). Specificity beats the gated rules above. */
+.tone-blend:has(.magnetic-btn:hover) { mix-blend-mode: normal; }
+.magnetic-btn--adaptive:hover .tone-label { mix-blend-mode: normal; color: #fff; }
+
+/* Vertical rail */
+.vertical-rail {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  opacity: 0.4;
+}
+
+/* Custom cursor */
+.custom-cursor {
+  position: fixed;
+  top: 0; left: 0;
+  width: 12px; height: 12px;
+  background: var(--paper);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 99999;
+  mix-blend-mode: difference;
+  transition: width 0.3s cubic-bezier(0.76, 0, 0.24, 1), height 0.3s cubic-bezier(0.76, 0, 0.24, 1), background 0.3s;
+}
+.custom-cursor.hover {
+  width: 80px;
+  height: 80px;
+  background: var(--orange);
+  mix-blend-mode: normal;
+}
+.custom-cursor.hover::after {
+  content: attr(data-label);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: white;
+}
+.custom-cursor-follower {
+  position: fixed;
+  top: 0; left: 0;
+  width: 32px; height: 32px;
+  border: 1px solid rgba(245,243,239,0.2);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 99998;
+  transition: width 0.4s, height 0.4s, border-color 0.3s;
+}
+
+/* Hide cursor on touch */
+@media (pointer: coarse) {
+  .custom-cursor, .custom-cursor-follower { display: none; }
+  * { cursor: auto !important; }
+}
+
+/* Scrollbar progress */
+.scroll-progress {
+  position: fixed;
+  top: 0; left: 0;
+  height: 2px;
+  background: var(--orange);
+  z-index: 100;
+  transform-origin: left;
+  width: 100%;
+}
+
+/* Text reveal */
+.reveal-line {
+  overflow: hidden;
+  display: block;
+}
+.reveal-line span {
+  display: block;
+  transform: translateY(110%);
+}
+
+/* Marquee gallery (see src/components/MarqueeGallery.tsx)
+   Two-row, dual-direction infinite loop. Each track holds two identical groups; sliding by exactly one
+   group (-50% of the track) lands on a pixel-identical frame, so the wrap is invisible. Only `transform`
+   is animated, so the loop runs on the compositor with no per-frame layout, paint or JS.
+   Duration is fixed per row (not px/s): a resize or breakpoint change then only rescales the same
+   progress instead of jumping the track. The rows differ in duration for a slight parallax. */
+.mq {
+  --mq-card: 124px;
+  --mq-gap: 20px;      /* between cards in a row */
+  --mq-row-gap: 32px;  /* between the two rows */
+}
+@media (min-width: 480px) { .mq { --mq-card: 160px; --mq-gap: 24px; --mq-row-gap: 40px; } }
+@media (min-width: 640px) { .mq { --mq-card: 200px; } }
+@media (min-width: 768px) { .mq { --mq-card: 240px; --mq-gap: 32px; --mq-row-gap: 56px; } }
+
+/* Row-focus tiers (see MarqueeGallery.tsx). Three scales, all applied with transforms only:
+     --mq-s-active    every card in the dominant row
+     --mq-s-inactive  every card in the other row
+     --mq-s-pop       extra multiplier a single card surges by, relative to its row's scale
+   Small screens use gentler values so nothing clips or collides at a 124px card. */
+.mq {
+  --mq-s-active: 1.06;
+  --mq-s-inactive: 0.92;
+  --mq-s-pop: 1.1;
+}
+@media (min-width: 640px) { .mq { --mq-s-active: 1.08; --mq-s-inactive: 0.88; --mq-s-pop: 1.16; } }
+
+/* Fixed layout budget. A row is always as tall as its card at the largest scale it can ever reach
+   (active x pop), so the overflow clip never cuts a scaled card and nothing in the page depends on which row is
+   active: total height and the gap between the rows are constant. The flex gap is reduced by the headroom both
+   rows already carry, so the idle spacing stays close to the original design. */
+.mq {
+  --mq-peak: calc(var(--mq-s-active) * var(--mq-s-pop));
+  --mq-row-h: calc(var(--mq-card) * 4 / 3 * var(--mq-peak) + 2px);
+  --mq-headroom: calc((var(--mq-row-h) - var(--mq-card) * 4 / 3) / 2);
+  row-gap: max(0px, calc(var(--mq-row-gap) - 2 * var(--mq-headroom)));
+}
+
+.mq-row {
+  position: relative;
+  overflow: hidden;
+  contain: layout paint;
+  display: flex;
+  align-items: center;
+  height: var(--mq-row-h);
+}
+.mq-row[data-state='active'] { --mq-row-scale: var(--mq-s-active); }
+.mq-row[data-state='inactive'] { --mq-row-scale: var(--mq-s-inactive); }
+/* Soft edge fade: two static overlays (cheaper than a mask on a layer that animates underneath). */
+.mq-row::before,
+.mq-row::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: clamp(24px, 9vw, 160px);
+  z-index: 5;
+  pointer-events: none;
+}
+.mq-row::before { left: 0; background: linear-gradient(90deg, #0a0a0a, rgb(10 10 10 / 0)); }
+.mq-row::after { right: 0; background: linear-gradient(270deg, #0a0a0a, rgb(10 10 10 / 0)); }
+
+.mq-track {
+  display: flex;
+  flex: none;
+  width: max-content;
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: mq-slide var(--mq-duration, 100s) linear infinite;
+  animation-delay: var(--mq-delay, 0s);
+}
+.mq-track[data-dir='right'] { animation-direction: reverse; }
+
+/* Trailing padding = the gap, so both groups are exactly one period wide. */
+.mq-group {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--mq-gap);
+  padding-right: var(--mq-gap);
+}
+.mq-card {
+  width: var(--mq-card);
+  flex-shrink: 0;
+  outline: none;
+}
+.mq-card:focus-visible .slab-frame { outline: 2px solid var(--orange, #FF4D00); outline-offset: 3px; }
+/* A card mid-pop rises above its neighbours (and the clone group's cards). */
+.mq-card[data-pop] { z-index: 20; }
+
+/* Row tier = the `scale` property, eased with a gentle overshoot (spring-like). The pop is a separate Web
+   Animation on `transform`, so the two multiply instead of interrupting each other. No will-change on purpose:
+   ~84 cards would each become a layer; the browser promotes only while a transition/animation is running. */
+.mq-card-inner {
+  scale: var(--mq-row-scale, 1);
+  transform-origin: 50% 50%;
+  transition: scale 0.75s cubic-bezier(0.22, 1.15, 0.36, 1);
+}
+
+@keyframes mq-slide {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+/* Reduced motion: no animation. The row becomes a plain, swipeable strip and the clone group is dropped. */
+@media (prefers-reduced-motion: reduce) {
+  .mq-row { overflow-x: auto; }
+  .mq-track { animation: none; will-change: auto; }
+  .mq-card-inner { transition: none; }
+  .mq-group[aria-hidden='true'] { display: none; }
+}
+
+/* Gallery card stack (see src/components/Gallery.tsx)
+   Un-revealed slabs are absolutely positioned behind the last revealed slab and posed with GSAP transforms
+   (x / y / rotation / scale / opacity only), so unstacking never triggers layout on the cards themselves.
+   Z-order inside the grid's own stacking context (it is `isolate`): pile (negative) < flying cards (0) < settled cards (1). */
+.gstack-card {
+  transform-origin: 50% 50%;
+}
+/* Touch devices have no hover tilt, so the slabs don't need a 3D rendering context. */
+@media (hover: none) {
+  .gstack-card .slab-frame { transform-style: flat !important; }
+}
+.gstack-card--stacked {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  user-select: none;
+}
+/* Depth shade: deeper layers of the pile read darker, tweened to 0 as a card is dealt out. */
+.gstack-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+}
+.gstack-badge {
+  transition: opacity 0.5s cubic-bezier(0.76, 0, 0.24, 1), color 0.15s, border-color 0.15s;
+}
+.gstack-card--stacked .gstack-badge {
+  opacity: 0;
+}
+.gstack-ctrl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  opacity: 0;
+}
+.gstack-ctrl[inert] {
+  pointer-events: none;
+}
+
+/* Gallery entrance (see src/lib/galleryEntrance.ts). Real cards are hidden while clones play in the overlay. */
+[data-entrance] > .gstack-card {
+  visibility: hidden;
+}
+.gstack-entrance {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.gstack-entrance > .gstack-card {
+  top: 0;
+  left: 0;
+}
+/* Hero highlight on card 0; only its opacity is animated. */
+.gstack-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+  opacity: 0;
+  box-shadow: 0 0 48px rgba(255, 77, 0, 0.55), 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* Generic left-sliding keyframes (still used by the HowItWorks shimmer bar). */
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* Hero vacuum marquee (see src/lib/vacuumSwap.ts)
+   Fixed-size, fully contained slots: swapping text inside one can never reflow anything around it.
+   Only `transform` is ever animated; will-change is applied by the engine ([data-fly]) just while a slot flies. */
+.vsw-slot {
+  position: relative;
+  width: 15em; /* fits the longest item ("7-12 DAYS TO SHIPPED") at the row's tracking */
+  height: 1.5rem;
+  overflow: clip;
+  contain: strict;
+}
+.vsw-cell {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  color: rgb(245 243 239 / 0.6);
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+}
+.vsw-slot[data-fly] > .vsw-cell {
+  will-change: transform;
+}
+
+/* Orange bullet between two slots: two nested layers so a pull from either neighbour (or both at once)
+   composes by plain transform nesting. The visible dot is the inner layer. */
+.vsw-bullet {
+  display: block;
+  flex-shrink: 0;
+  width: 0.25rem;
+  height: 0.25rem;
+  margin-inline: 1.5rem;
+}
+.vsw-drag {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.vsw-drag[data-vsw-drag='b'] {
+  background: var(--orange);
+  border-radius: 9999px;
+}
+
+/* Vault hall (see src/components/canvas/GalleryPitPhysics.tsx)
+   The stage owns wheel / touch / key input for the 3D hall, so it opts out of native panning and keeps its own
+   focus ring. The haze is a static overlay (no per-frame cost): a light vignette on the rim of the slab field.
+   The depth rail is driven by one custom property, --p (0..1), written from the render loop; the fill is a
+   scaleY and the thumb a translate, so scrolling never triggers layout. Hints cross-fade on the site's
+   standard ease, keyed off [data-hall] on the stage. */
+.vault-stage {
+  touch-action: none;
+  outline: none;
+}
+.vault-stage:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+}
+.vault-stage[data-drag] {
+  cursor: grabbing;
+}
+.vault-haze {
+  /* the field runs edge to edge (big cropped slabs at the frame, small ones in the middle),
+     so the haze only softens the very rim instead of swallowing the slabs that sweep past */
+  background: radial-gradient(ellipse at 50% 50%, transparent 62%, rgb(5 5 5 / 0.22) 86%, rgb(5 5 5 / 0.55) 100%);
+}
+.vault-rail {
+  --rail-h: 9rem;
+  width: 1px;
+  height: var(--rail-h);
+  background: rgb(245 243 239 / 0.14);
+  transition: background-color 0.4s cubic-bezier(0.76, 0, 0.24, 1);
+}
+.vault-rail-hit:hover .vault-rail {
+  background: rgb(245 243 239 / 0.3);
+}
+.vault-rail-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--orange);
+  transform: scaleY(var(--p, 0));
+  transform-origin: top;
+}
+.vault-rail-thumb {
+  position: absolute;
+  top: -3px;
+  left: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--orange);
+  box-shadow: 0 0 0 3px rgb(5 5 5 / 0.9);
+  transform: translateY(calc(var(--p, 0) * var(--rail-h)));
+}
+.vault-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  white-space: nowrap;
+  color: rgb(245 243 239 / 0.6);
+  letter-spacing: 0.2em;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.6s cubic-bezier(0.76, 0, 0.24, 1), transform 0.6s cubic-bezier(0.76, 0, 0.24, 1);
+  pointer-events: none;
+}
+.vault-stage[data-hall='enter'] .vault-hint[data-for='enter'],
+.vault-stage[data-hall='end'] .vault-hint[data-for='end'] {
+  opacity: 1;
+  transform: none;
+}
+@media (max-width: 767px) {
+  .vault-hint { display: none; }
+  .vault-rail { --rail-h: 6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vault-hint, .vault-rail { transition: none; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Footer watermark (components/FooterWatermark.tsx, lib/letterDrag.ts): draggable "NEMO'S VAULT" letters.
+   Three stacked copies of the same letters, each letter sharing one transform across the copies:
+     .wm-fill  dull cream fill, fades to bright while the letter is active (.is-lit)
+     .wm-ko    white letters in `difference` blend inside an isolated, filtered group: overlaps cancel to black and
+               #wm-xray-hole turns exactly those pixels into footer-coloured ones, cutting a hole through both letters
+     .wm-hit   Syne outline that fades in on overlapping letters (.is-ring); the only layer that takes pointer events
+   Lines are offset with position/left (not transform) so they never become stacking contexts and the letters of
+   both lines can blend with each other.
+   --------------------------------------------------------------------------------------------------------------- */
+.wm-root {
+  --wm-dull: rgb(245 243 239 / 0.07); /* resting colour: 7% cream (was 2%, which was nearly invisible) */
+  --wm-lit: rgb(245 243 239 / 0.46);  /* active colour */
+  --wm-ring: rgb(245 243 239 / 0.85);
+  --wm-hole: #050505;                 /* footer background, the colour of the hole */
+}
+.wm-line { position: relative; }
+.wm-line[data-wm-line='nemo'] {
+  font-size: var(--wm-nemo-fs, 14.4vw);
+  left: calc(var(--wm-nemo-shift, 0) * 1em);
+}
+.wm-line[data-wm-line='vault'] {
+  font-size: 18vw;
+  left: calc(var(--wm-vault-shift, 0) * 1em);
+}
+.wm-ch { position: relative; display: inline-block; will-change: transform; }
+.wm-g { display: inline-block; }
+
+.wm-fill .wm-g {
+  color: var(--wm-dull);
+  transition: color 0.9s cubic-bezier(0.22, 1, 0.36, 1); /* inactive: settle back to dull, slowly */
+}
+.wm-fill .wm-ch.is-lit .wm-g {
+  color: var(--wm-lit);
+  transition-duration: 0.28s; /* active: brighten quickly */
+}
+
+.wm-ko { color: var(--wm-hole); filter: url(#wm-xray-hole); }
+.wm-ko .wm-ch { mix-blend-mode: difference; }
+.wm-ko .wm-g { color: #fff; }
+
+.wm-hit .wm-ch {
+  pointer-events: auto;
+  cursor: none; /* the site's custom cursor shows a DRAG label */
+  touch-action: none; /* a finger on a letter drags the letter, it never scrolls the page */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.wm-hit .wm-ch.is-dragging { z-index: 5; }
+.wm-hit .wm-g {
+  font-family: 'Syne', var(--font-display), sans-serif;
+  color: transparent;
+  -webkit-text-stroke: clamp(1px, 0.1vw, 2px) var(--wm-ring);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.wm-hit .wm-ch.is-ring .wm-g { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wm-fill .wm-g, .wm-fill .wm-ch.is-lit .wm-g { transition-duration: 0.01s; }
+  .wm-hit .wm-g { transition-duration: 0.01s; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Footer mascot (components/FooterMascot.tsx): Nemo standing in front of the "NEMO'S / VAULT" watermark.
+   The figure is a child of .wm-root, so it shares the watermark's box and its scroll parallax. Everything is sized in
+   vw, the same unit as the lettering (18vw / --wm-nemo-fs), so the pair keeps its proportions at every width.
+     --fm-w     figure width. Keep FooterMascot's `sizes` in step with it.
+     --fm-ar    the camera window's height / width: the eight frames share one 2048 x 1808 crop, plus 1088 source px of
+                headroom above it for the cap to hover in (2896 / 2048). Mirrors WINDOW_ASPECT in lib/mascotScrub.ts.
+                Everything below that is a percentage of the figure's height (the glow, the caption, the reveal's
+                travel, the dissolve stops) is the old value x 0.6243 (the frame's share of the window), so the
+                px positions are exactly what they were.
+     --fm-x     the figure's centre, measured from the watermark's centre (negative = left). He looks to the right,
+                so he stands left of centre and looks into the lettering.
+     --fm-drop  how far his lower edge sits below the lettering's baseline box (he is grounded below VAULT, so the
+                faded hem lands in the empty space above the legal links).
+     --fm-over  how far he rises above the top of the lettering (his height, width x --fm-ar, minus the lettering's
+                ~33vw, minus the drop). `.has-mascot` pushes the block down by that much so he never lands on the
+                copyright row.
+   Layers, back to front: .fm-glow (warm bloom) < .fm-drift (cursor drift) > .fm-rise (reveal) > .fm-cam (camera
+   window) > .fm-poster / .fm-card (the vault slab under the cap) / .fm-canvas (the scroll-scrubbed frames, see below).
+   Only transform / opacity ever animate (the canvas repaints inside a box whose size never changes). The pointer
+   never sees any of it (pointer-events: none), so the letters under him stay draggable.
+   --------------------------------------------------------------------------------------------------------------- */
+.wm-root {
+  --fm-w: 58vw;
+  --fm-ar: 1.4141;
+  --fm-x: -9vw;
+  --fm-drop: calc(var(--fm-w) * 0.07);
+  --fm-over: max(0px, calc(var(--fm-w) * var(--fm-ar) - 33vw - var(--fm-drop)));
+  --fm-out: cubic-bezier(0.22, 1, 0.36, 1); /* the site's soft ease-out (as .wm-fill) */
+  --fm-io: cubic-bezier(0.76, 0, 0.24, 1); /* the site's standard in-out */
+}
+@media (min-width: 768px) {
+  .wm-root { --fm-w: 44vw; --fm-x: -17vw; }
+}
+@media (min-width: 1280px) {
+  .wm-root { --fm-w: 36vw; --fm-x: -17vw; }
+}
+.wm-root.has-mascot {
+  margin-top: calc(3rem + var(--fm-over));
+  /* The block is a stacking context (will-change: transform), so everything of the mascot, the cap included, is
+     layered as one unit against the footer's other content. 20 puts that unit above the footer's own z-10 content
+     (the CTA banner) so the hat that rises past the lettering overlaps it cleanly; the fixed navbar (z-40 / z-50)
+     and the cursor stay above it. */
+  z-index: 20;
+}
+
+.fm {
+  position: absolute;
+  bottom: calc(var(--fm-drop) * -1);
+  left: calc(50% + var(--fm-x) - var(--fm-w) / 2);
+  width: var(--fm-w);
+  z-index: 10;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Warm bloom behind him: the hoodie's orange thrown onto the dark. Static gradient, fades in with the reveal. */
+.fm-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 4.99%; /* was 8% of the frame; the window is 1.60x as tall */
+  width: 125%;
+  aspect-ratio: 1;
+  translate: -50% 0;
+  /* Gaussian-ish falloff that reaches 0 with no slope change, so the edge of the disc can never be seen. */
+  background: radial-gradient(
+    closest-side,
+    rgb(255 77 0 / 0.15) 0%,
+    rgb(255 77 0 / 0.13) 14%,
+    rgb(255 77 0 / 0.095) 30%,
+    rgb(255 77 0 / 0.058) 46%,
+    rgb(255 77 0 / 0.03) 62%,
+    rgb(255 77 0 / 0.012) 77%,
+    rgb(255 77 0 / 0.003) 90%,
+    rgb(255 77 0 / 0) 100%
+  );
+  opacity: 0;
+  transition: opacity 2.2s var(--fm-out) 0.15s;
+}
+
+/* The drift wrapper is GSAP's (x / y / rotation); pivoting on the base keeps his lower edge planted. */
+.fm-drift {
+  position: relative;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+/* Reveal: rises out of the footer and settles. */
+.fm-rise {
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transform: translate3d(0, 5.62%, 0) scale(0.975); /* 9% of the frame's height, as before */
+  transition:
+    opacity 1.2s var(--fm-out),
+    transform 1.7s var(--fm-out);
+}
+.fm-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Camera window for the scroll-scrubbed frames. `overflow: clip` keeps the push-in inside the artwork's own box (no
+   scroll container, no overflow into the footer, no horizontal scroll). The mask is static and in window space, so
+   whatever the camera is looking at dissolves into the footer at the sides, at the bottom and now at the top instead
+   of ending on a hard line: the sides take the cut hoodie, the bottom takes the face once the zoom has pushed it down
+   to the edge, the top takes the cap as the push-in carries it out of the window. (At rest it is the poster's own hem
+   fade that does the work; the extra bottom stops only deepen it a touch. The bottom stops sit the same distance from
+   the edge in px as before, the window being taller; the top ones are ~7.5% of the window, well above anything at
+   rest.) */
+.fm-cam {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+  -webkit-mask-image:
+    linear-gradient(90deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.55) 3.5%, #000 8%, #000 92%, rgb(0 0 0 / 0.55) 96.5%, rgb(0 0 0 / 0) 100%),
+    linear-gradient(180deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.05) 0.8%, rgb(0 0 0 / 0.3) 2.2%, rgb(0 0 0 / 0.7) 4%, rgb(0 0 0 / 0.96) 6%, #000 7.5%, #000 85.02%, rgb(0 0 0 / 0.8) 90.01%, rgb(0 0 0 / 0.46) 94.38%, rgb(0 0 0 / 0.16) 97.5%, rgb(0 0 0 / 0) 100%);
+  mask-image:
+    linear-gradient(90deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.55) 3.5%, #000 8%, #000 92%, rgb(0 0 0 / 0.55) 96.5%, rgb(0 0 0 / 0) 100%),
+    linear-gradient(180deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.05) 0.8%, rgb(0 0 0 / 0.3) 2.2%, rgb(0 0 0 / 0.7) 4%, rgb(0 0 0 / 0.96) 6%, #000 7.5%, #000 85.02%, rgb(0 0 0 / 0.8) 90.01%, rgb(0 0 0 / 0.46) 94.38%, rgb(0 0 0 / 0.16) 97.5%, rgb(0 0 0 / 0) 100%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+/* Poster: frame 01 (the cap on) on the whole camera window, in flow, reserving the box (so nothing shifts) and standing
+   in until the canvas has painted. The same hem dissolve as the canvas paints (mascotScrub.ts HEM_STOPS, which are
+   fractions of the frame: here shifted by the headroom, 37.57% of the window); stops follow a smoothstep curve, so no
+   visible band. */
+.fm-poster {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 73.78%, rgb(0 0 0 / 0.86) 80.02%, rgb(0 0 0 / 0.58) 86.27%, rgb(0 0 0 / 0.26) 93.13%, rgb(0 0 0 / 0) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 73.78%, rgb(0 0 0 / 0.86) 80.02%, rgb(0 0 0 / 0.58) 86.27%, rgb(0 0 0 / 0.26) 93.13%, rgb(0 0 0 / 0) 100%);
+}
+/* Canvas: covers the poster exactly. Hidden (so also out of the accessibility tree) until it has painted, and swapped
+   with the poster in the same commit (FooterMascot sets data-cam="on"). */
+.fm-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+/* The vault slab under the cap (FooterMascot paints the case into a canvas child, and writes transform / opacity /
+   --fm-sheen / --fm-shade from scroll progress). It sits between the two canvases (over his head and the cap's lining,
+   under the cap's front). Hidden
+   until the canvas has taken over from the poster AND the slab has painted. The radius is the slab's own
+   (SLAB_SPEC.radius 0.045 of its width) so the shadow follows the case. */
+.fm-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 50% 50%;
+  opacity: 0;
+  visibility: hidden;
+  border-radius: 4.5% / 2.68%;
+  overflow: hidden;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  box-shadow:
+    0 0 0 1px rgb(245 243 239 / 0.07),
+    0 26px 48px -18px rgb(0 0 0 / 0.65),
+    0 0 60px -10px rgb(255 77 0 / 0.16);
+}
+.fm-card-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Light on the turning case: the far edge falls into shade while he is three-quarter, and a soft specular band sweeps
+   across as it comes round (both driven by scroll through custom properties, so they scrub with everything else). */
+.fm-card-shade,
+.fm-card-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fm-card-shade {
+  background: linear-gradient(90deg, transparent 30%, rgb(8 4 10 / 0.6) 100%);
+  opacity: var(--fm-shade, 1);
+}
+.fm-card-sheen {
+  background: linear-gradient(104deg, transparent 38%, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / 0.2) 50%, rgb(255 255 255 / 0) 58%, transparent 62%);
+  background-size: 320% 100%;
+  background-position: calc((1 - var(--fm-sheen, 0)) * 100%) 0;
+  mix-blend-mode: screen;
+}
+/* The cap's two canvases (FooterMascot paints the lining into the one before .fm-cam, the front into the one after
+   it): siblings of .fm-cam, not children, so its dissolve mask and its clip never touch the hat. Same left edge and
+   width as the window; FooterMascot sets `top` (negative) and `height` in px so they reach CAP_OVER (mascotScrub.ts)
+   source px above the window's top, at the window's own scale: room for the hat to leave through the top uncut. */
+.fm-canvas.fm-cap {
+  inset: auto;
+  left: 0;
+}
+.fm[data-cam='on'] .fm-canvas { visibility: visible; }
+.fm[data-cam='on'] .fm-card[data-ready] { visibility: visible; }
+.fm[data-cam='on'] .fm-poster { visibility: hidden; }
+
+/* Caption: hairline specimen label beside his shoulder (in the clear, never over the hoodie), same mono voice as
+   "TOUCH GRASS. TOUCH SLABS." */
+.fm-tag {
+  position: absolute;
+  left: calc(100% + 1.5rem);
+  bottom: 14.98%; /* was 24% of the frame */
+  display: none;
+  align-items: center;
+  gap: 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  color: rgb(245 243 239 / 0.55);
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition:
+    opacity 1s var(--fm-out) 0.75s,
+    transform 1.2s var(--fm-out) 0.75s;
+}
+.fm-tag-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--orange);
+}
+.fm-tag-rule {
+  width: 2.5rem;
+  height: 1px;
+  background: rgb(245 243 239 / 0.22);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 1.1s var(--fm-io) 0.95s;
+}
+@media (min-width: 768px) {
+  .fm-tag { display: flex; }
+}
+
+.fm[data-state='in'] .fm-glow { opacity: 1; }
+.fm[data-state='in'] .fm-rise { opacity: 1; transform: none; }
+.fm[data-state='in'] .fm-tag { opacity: 1; transform: none; }
+.fm[data-state='in'] .fm-tag-rule { transform: scaleX(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-glow, .fm-rise, .fm-tag, .fm-tag-rule { transition: none; }
+  .fm-drift { will-change: auto; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Founder card glint (components/About.tsx): a highlight that travels around the mascot's silhouette.
+   The glint is only shown while the portrait is engaged (hover, or press-and-hold on touch): useFounderPortraitFx
+   sets data-engaged on .founder-portrait. Otherwise the photo shivers (.founder-shiver, below).
+   .founder-glint sits over the photo and its bottom gradient but under the name block, and holds a copy of the
+   same image (same src, same object-cover box, so it lines up pixel for pixel). The inner <img> is turned into a thin rim by
+   the #founder-rim SVG filter: the PNG's alpha minus an eroded copy of itself, plus a halo kept outside the
+   edge only. That rim is static; the parent's conic-gradient mask is what moves, and only a short comet-like
+   arc of it is ever visible, so the interior of the picture is never covered.
+     --fg-angle  where the bright head of the arc points, animated 0 to 360deg (needs @property to interpolate).
+   --------------------------------------------------------------------------------------------------------------- */
+@property --fg-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.founder-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --fg-angle: 0deg;
+  /* Idle: hidden and not animating. Release cuts instantly (no transition on the way out). */
+  visibility: hidden;
+  opacity: 0;
+  animation: none;
+  -webkit-mask-image: conic-gradient(from var(--fg-angle) at 50% 50%, transparent 0deg, transparent 270deg, rgba(0, 0, 0, 0.25) 310deg, #000 346deg, transparent 360deg);
+  mask-image: conic-gradient(from var(--fg-angle) at 50% 50%, transparent 0deg, transparent 270deg, rgba(0, 0, 0, 0.25) 310deg, #000 346deg, transparent 360deg);
+}
+.founder-portrait[data-engaged='true'] .founder-glint {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.22s ease-out; /* smooth fade-in only */
+  animation: founderGlint 3.6s linear infinite;
+}
+.founder-glint__rim {
+  display: block;
+  filter: url(#founder-rim);
+}
+@keyframes founderGlint {
+  to { --fg-angle: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .founder-glint { display: none; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Founder portrait shiver (components/About.tsx): the default state of the photo, a high-frequency, low-amplitude
+   tremble, like something pressurized. Three animations run on three separate individual transform properties
+   (translate / rotate / scale, all compositor-friendly, no layout or paint) with prime-number periods (433, 317 and
+   571 ms), and each uses irregularly spaced keyframes about two frames apart, so the combined motion reads as
+   organic and effectively never repeats (the full pattern only realigns after roughly 78 s).
+   Engaged (hover / hold) removes the animation outright, which snaps the image back to rest so the glint overlay
+   lines up with it exactly. Off-screen the shiver is paused (data-inview).
+   --------------------------------------------------------------------------------------------------------------- */
+.founder-portrait {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.founder-portrait img {
+  pointer-events: none; /* the container is the hit target, so there is no image callout / drag on long-press */
+  -webkit-user-drag: none;
+}
+.founder-shiver {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation:
+    founderShiverMove 0.433s linear infinite,
+    founderShiverTilt 0.317s linear infinite,
+    founderShiverSwell 0.571s linear infinite;
+}
+.founder-portrait[data-engaged='true'] .founder-shiver {
+  animation: none;
+}
+.founder-portrait[data-inview='false'] .founder-shiver {
+  animation-play-state: paused;
+}
+@keyframes founderShiverMove {
+  0%   { translate: 0 0; }
+  5%   { translate: 0.8px -0.4px; }
+  11%  { translate: -0.6px 0.8px; }
+  14%  { translate: 0.4px 0.9px; }
+  21%  { translate: -0.9px -0.3px; }
+  27%  { translate: 0.9px 0.2px; }
+  30%  { translate: -0.3px -0.9px; }
+  38%  { translate: 0.6px 0.6px; }
+  43%  { translate: -0.8px 0.3px; }
+  49%  { translate: 0.3px -0.8px; }
+  55%  { translate: -0.4px 0.9px; }
+  58%  { translate: 0.9px -0.2px; }
+  66%  { translate: -0.9px -0.6px; }
+  72%  { translate: 0.5px 0.4px; }
+  77%  { translate: -0.2px 0.8px; }
+  85%  { translate: 0.8px -0.8px; }
+  90%  { translate: -0.6px 0.2px; }
+  100% { translate: 0 0; }
+}
+@keyframes founderShiverTilt {
+  0%   { rotate: 0deg; }
+  7%   { rotate: 0.4deg; }
+  12%  { rotate: -0.25deg; }
+  20%  { rotate: 0.17deg; }
+  26%  { rotate: -0.45deg; }
+  33%  { rotate: 0.3deg; }
+  41%  { rotate: -0.14deg; }
+  47%  { rotate: 0.45deg; }
+  54%  { rotate: -0.35deg; }
+  61%  { rotate: 0.12deg; }
+  68%  { rotate: -0.4deg; }
+  74%  { rotate: 0.28deg; }
+  83%  { rotate: -0.18deg; }
+  91%  { rotate: 0.36deg; }
+  100% { rotate: 0deg; }
+}
+@keyframes founderShiverSwell {
+  0%   { scale: 1; }
+  8%   { scale: 1.005; }
+  19%  { scale: 1.0014; }
+  27%  { scale: 1.0068; }
+  41%  { scale: 1.0028; }
+  52%  { scale: 1.0072; }
+  63%  { scale: 1.0016; }
+  74%  { scale: 1.006; }
+  86%  { scale: 1.001; }
+  100% { scale: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .founder-shiver { animation: none; will-change: auto; }
+}

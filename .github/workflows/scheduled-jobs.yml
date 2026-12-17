@@ -1,0 +1,50 @@
+name: Scheduled jobs
+
+# Vercel's Hobby plan only runs cron jobs once a day, so the daily purge/housekeeping/email sweep is
+# the single `crons` entry in vercel.json (/api/cron/daily). This workflow adds the one thing a daily
+# schedule is too slow for: retrying failed transactional email and marketing-provider syncs.
+#
+# It is optional and inert until configured. Set these in the GitHub repo:
+#   Settings → Secrets and variables → Actions → Secrets     CRON_SECRET     (same value as on Vercel)
+#   Settings → Secrets and variables → Actions → Variables   CRON_SITE_URL   (e.g. https://nemoscardshop.us)
+#
+# Notes
+#   • Hourly keeps a private repo well inside GitHub's free Actions minutes (~720/month). Going to
+#     */5 would be ~8,640 minutes/month — fine on a public repo, not on a private free plan.
+#   • GitHub delays scheduled runs under load and pauses them after 60 days without repo activity
+#     on public repos; the daily Vercel run is the safety net either way.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  email-retry:
+    name: Retry email outbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Call /api/cron/email
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.CRON_SITE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$SITE_URL" ]; then
+            echo "::notice::CRON_SECRET secret or CRON_SITE_URL variable not set - skipping."
+            exit 0
+          fi
+          case "$SITE_URL" in
+            https://*) ;;
+            *) echo "::error::CRON_SITE_URL must start with https://"; exit 1 ;;
+          esac
+          curl --fail-with-body --silent --show-error \
+            --max-time 300 --retry 2 --retry-delay 10 --retry-connrefused \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${SITE_URL%/}/api/cron/email"

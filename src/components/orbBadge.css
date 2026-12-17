@@ -1,0 +1,33 @@
+/*
+ * The orb badge of the footer outro disc.
+ *
+ * The source is the Nemo follower's corner badge (Providers.tsx: p-1, 1px border-[#FF4D00]/20, rounded-full, the N at half the
+ * diameter) as the footer eraser outro draws it (eraserWipe.css): a flat tile in the grey of the eraser's front face
+ * (--paper-dim), a faint orange hairline ring inset by its own width so the outer edge stays on the disc radius, the
+ * three-layer N in its black colourway (logo-mark-black-n.svg), and a warm bloom behind it.
+ *
+ * Everything that can differ is a token on :root; the footer disc (components/eraserWipe.css) reads the surface and ring tokens, and
+ * the N (components/ui/OrbBadge.tsx) reads the mark tokens.
+ */
+:root {
+  --orb-badge-surface: var(--paper-dim, #d8d5d0); /* the eraser's front face (EraserIcon.tsx) */
+  --orb-badge-rim: rgb(255 77 0 / 0.2);
+  --orb-badge-rim-width: 0.10526; /* 0.1 after the 0.95 inset: the badge's 1px border at 20px */
+  /* logo-mark-black-n.svg: the layers are the shared outlines (components/ui/nemoMarkPaths.ts), painted black / white / orange */
+  --orb-badge-mark-base: #080808;
+  --orb-badge-mark-hilite: #ffffff;
+  --orb-badge-mark-ink: #fc6c28; /* the N's orange face: the preloader wordmark orange, matched by the NEMO'S letter SVGs */
+}
+
+.orb-badge__mark-base {
+  fill: var(--orb-badge-mark-base);
+  stroke: var(--orb-badge-mark-base);
+}
+.orb-badge__mark-hilite {
+  fill: var(--orb-badge-mark-hilite);
+  stroke: var(--orb-badge-mark-hilite);
+}
+.orb-badge__mark-ink {
+  fill: var(--orb-badge-mark-ink);
+  stroke: var(--orb-badge-mark-ink);
+}

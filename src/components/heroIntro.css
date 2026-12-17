@@ -1,0 +1,72 @@
+/*
+ * Hero intro (see lib/heroIntro.ts).
+ *
+ * Two halves. The DRAW half (strokes + crossfade) plays on a clock while the page is scroll-locked at the top (below). The SCRUB half
+ * (cloud, mountain, disks, signature) is driven by scroll: the stage stays framed in the viewport (position: sticky) while the page
+ * scrolls through a runway that makes the wrapper taller than the stage, then it is released and the hero scrolls away like any other
+ * section. Everything in flow below the hero simply starts after the runway; nothing is positioned over anything.
+ *
+ * The wrapper carries data-intro="idle" | "running" | "scrub" | "done" for anything that wants to key off it, and data-pin="on" while the
+ * runway exists. With no data-pin (skipped: reduced motion, no WebGL, a deep link) it is an ordinary full-height section.
+ *
+ * Custom properties, written by lib/heroIntro.ts on the wrapper:
+ *   --hero-runway   length of the runway, in svh (components/canvas/hero/heroConfig.ts, HERO_PIN.runway). svh, not vh / dvh, so a phone's
+ *                   URL bar sliding in and out never changes it (and so never moves the scrub under the visitor's thumb).
+ *   --hero-stage-h  the stage's own height in px. When it is taller than the viewport the sticky offset below pins its BOTTOM edge to the
+ *                   viewport bottom (negative top), so the disks, the signature and the CTAs are never left below the fold while pinned.
+ */
+.hero-pin {
+  position: relative;
+  width: 100%;
+}
+
+/* Measuring probe (data-hero-vp): the viewport height the pin is laid out against. Takes no space and paints nothing. */
+.hero-pin__vp {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 100vh;
+  height: 100svh;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.hero-pin[data-pin='on'] .hero-pin__stage {
+  position: sticky;
+  top: 0;
+  top: min(0px, calc(100svh - var(--hero-stage-h, 100svh)));
+}
+/* A stage taller than the viewport is pinned by its bottom edge (negative top above), but sticky only takes effect once the page has
+   scrolled, so at scroll 0 (the whole DRAW) its bottom, and the marquee on it, hung below the fold and then slid up during the first
+   scroll. Start the wrapper at the same offset instead: the stage sits at its pinned position from the first frame, scrubbing starts at
+   scroll 0 (heroIntro.ts: pinY), and nothing moves when the draw hands over to the scroll. Same expression as the sticky offset. */
+.hero-pin[data-pin='on'] {
+  margin-top: 0;
+  margin-top: min(0px, calc(100svh - var(--hero-stage-h, 100svh)));
+}
+.hero-pin[data-pin='on']::after {
+  content: '';
+  display: block;
+  height: var(--hero-runway, 0px);
+  pointer-events: none;
+}
+
+/*
+ * Scroll lock (lib/heroScrollLock.ts). Added to <html> while the DRAW plays and removed the frame it ends, on unmount, and by
+ * the watchdog. Scrollbars are hidden site-wide (globals.css), so removing the scroll container shifts no layout.
+ * `pinch-zoom` keeps zoom available while panning is off.
+ */
+html.hero-scroll-locked {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pinch-zoom;
+}
+html.hero-scroll-locked body {
+  touch-action: pinch-zoom;
+}
+
+/* html AND body are overflow-x:hidden in globals.css, which turns body into a (non-scrolling) scroll
+   container and silently disables position:sticky for the sections below the hero (and for the hero's own pinned stage).
+   `clip` clips identically without creating one. */
+body { overflow-x: clip; }

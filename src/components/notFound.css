@@ -1,0 +1,93 @@
+/* 404 (components/notfound/NotFoundView.tsx). Builds on the site's own tokens from globals.css (--bg, --paper, --orange,
+   --slab, --slab-border, the three font variables) and its primitives (.magnetic-btn, the footer link row). Only new pieces live here.
+
+   One entrance moment, as on the legal pages' headings: the big lines rise out of a mask once the type has been fitted to the
+   column (see lib/useFitHeadline.ts), the rest fades in behind them. After that only the visitor's own actions move anything:
+   hovering a link. Transform and opacity only, on the site's soft ease-out. */
+
+.nf {
+  --nf-soft: cubic-bezier(0.22, 1, 0.36, 1); /* the site's soft ease-out */
+  --nf-io: cubic-bezier(0.76, 0, 0.24, 1); /* the site's standard in-out */
+  --nf-hair: #2a2a2a; /* --slab-border */
+  --nf-muted: rgba(245, 243, 239, 0.6);
+  --nf-pad: 24px;
+  --nf-nav: 88px;
+  --nf-gap: clamp(40px, 6vw, 88px);
+  -webkit-tap-highlight-color: transparent;
+  /* The page is exactly one screen tall (dvh follows the phone's address bar; vh is the fallback), so the document itself never
+     scrolls. If the content ever outgrows the screen (a very short window, a very long path) this box scrolls instead of
+     clipping it; data-lenis-prevent keeps the smooth-scroll engine out of it. */
+  height: 100vh;
+  height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: none;
+}
+/* Belt and braces for a pixel of rounding: while this page is mounted the document is not a scroller. */
+html:has(.nf) { overflow: hidden; }
+@media (min-width: 768px) { .nf { --nf-pad: 48px; } }
+@media (min-width: 1280px) { .nf { --nf-pad: 96px; } }
+
+.nf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+.nf-main { position: relative; isolation: isolate; display: flex; flex: 1 0 auto; flex-direction: column; padding: calc(var(--nf-nav) + 6vh) var(--nf-pad) calc(env(safe-area-inset-bottom, 0px) + 8vh); }
+/* The shelf's slot lines, as faint as the preloader's grid: twelve columns, fading out down the page. */
+.nf-main::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: repeating-linear-gradient(90deg, rgba(245, 243, 239, 0.05) 0 1px, transparent 1px 8.3333%); -webkit-mask-image: linear-gradient(#000 25%, transparent 85%); mask-image: linear-gradient(#000 25%, transparent 85%); }
+/* minmax(0, 1fr), not the implicit auto track: an auto track never shrinks below its widest word and would push the column off-screen. */
+.nf-inner { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 1150px; margin: 0 auto; }
+/* The headline is sized against this column, not the viewport. */
+.nf-copy { container-type: inline-size; min-width: 0; }
+
+/* ---- Headline ---- */
+/* The mask's padding gives glyph overshoot room; the negative margin hands it back to the layout, but never further than the page padding. */
+.nf-line { display: block; overflow: hidden; padding: 0.1em 0.14em 0.06em 0.02em; margin: -0.1em max(-0.14em, calc(-1 * var(--nf-pad))) -0.06em -0.02em; }
+.nf-line > span { display: inline-block; vertical-align: top; white-space: nowrap; }
+.nf-fit:not([data-fitted]) .nf-line > span { transform: translateY(112%); }
+.nf-fit[data-fitted] .nf-line > span { animation: nf-rise 1.05s var(--nf-soft) 0.15s backwards; }
+.nf-title[data-fitted] .nf-line + .nf-line > span { animation-delay: 0.3s; }
+@keyframes nf-rise { from { transform: translateY(112%); } }
+
+.nf-code { margin: 0; color: var(--paper); font-family: var(--font-display); font-weight: 800; line-height: 0.78; letter-spacing: -0.05em; }
+.nf-title { margin: clamp(22px, 4vh, 40px) 0 0; color: var(--paper); font-family: var(--font-display); font-weight: 800; line-height: 0.82; letter-spacing: -0.05em; text-transform: uppercase; }
+/* Until the fit runs: a safe estimate from the column (1cqi = 1% of its width), so no frame is ever wider than the screen. The rem caps are the maximums. */
+.nf-code { font-size: min(17rem, calc(100cqi / 3.6)); }
+.nf-title { font-size: min(7.5rem, calc(100cqi / 8.4)); }
+/* The second line steps in (in em, so the stagger scales with the type), in Nemo's light italic lowercase. */
+.nf-title .nf-line-accent { color: var(--orange); font-weight: 300; font-style: italic; letter-spacing: -0.03em; text-transform: lowercase; }
+.nf-fade { animation: nf-fade 1s var(--nf-soft) 0.55s backwards; }
+@keyframes nf-fade { from { opacity: 0; } }
+
+.nf-lede { max-width: 46ch; margin: 28px 0 0; color: var(--nf-muted); font: 500 16px/1.55 var(--font-body); }
+.nf-lede code { padding: 2px 7px; border: 1px solid var(--nf-hair); color: var(--paper); font: 500 12px/1 var(--font-mono); letter-spacing: 0.04em; overflow-wrap: anywhere; }
+.nf-lede a { color: var(--paper); text-decoration: underline; text-decoration-color: rgba(255, 77, 0, 0.6); text-underline-offset: 2px; transition: color 0.3s ease; }
+@media (hover: hover) { .nf-lede a:hover { color: var(--orange); } }
+
+/* ---- Primary action and the countdown ---- */
+.nf-actions { display: grid; gap: 20px; max-width: 340px; margin-top: 36px; }
+.nf-actions .magnetic-btn { width: 100%; }
+.nf-arrow { transition: transform 0.3s var(--nf-soft); }
+.magnetic-btn:hover .nf-arrow { transform: translate(3px, -3px); }
+
+/* The same 2px orange hairline that carries the preloader's progress, driven by the countdown itself. */
+.nf-auto-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; margin: 0 0 10px; color: rgba(245, 243, 239, 0.45); font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
+.nf-auto[data-state="paused"] .nf-auto-row { color: var(--paper); }
+.nf-auto-toggle { padding: 6px 0 4px; border-bottom: 1px solid var(--nf-hair); color: var(--paper); font: inherit; letter-spacing: inherit; text-transform: inherit; transition: border-color 0.3s ease, color 0.3s ease; }
+@media (hover: hover) { .nf-auto-toggle:hover { color: var(--orange); border-color: var(--orange); } }
+.nf-timer { display: block; height: 1px; background: var(--nf-hair); }
+.nf-timer i { display: block; height: 1px; background: var(--orange); transform-origin: 0 50%; transition: transform 0.25s linear; }
+.nf-auto[data-state="paused"] .nf-timer i { opacity: 0.45; }
+
+/* ---- Links: the footer's row, centred under the copy ---- */
+.nf-links { width: 100%; max-width: 1150px; margin: 72px auto 0; }
+
+@media (max-width: 767px) {
+  .nf { --nf-nav: 76px; }
+  .nf-main { padding-top: calc(var(--nf-nav) + 5vh); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 3vh); }
+  .nf-actions { max-width: none; }
+  .nf-links { margin-top: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nf-fit:not([data-fitted]) .nf-line > span { transform: none; }
+  .nf-fit[data-fitted] .nf-line > span, .nf-fade { animation: none; }
+  .nf-timer i, .nf-arrow { transition: none; }
+}

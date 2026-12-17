@@ -1,0 +1,511 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────────
+   Picker system: every control that used to be a browser widget (select, number, checkbox, file, details,
+   confirm) is drawn here, in the site's own language.
+
+   Ink     #0C0C0C panel on #080808 page, 1px #2A2A2A hairlines, paper (#F5F3EF) text at 35–100%
+   Accent  one orange (#FF4D00): the rail, the tick, the hairline that draws in along the panel's leading edge
+   Type    Mona Sans (--font-mono) 12px for values, 10px / .14em uppercase for chrome
+   Motion  --pk-out for anything that arrives (long, soft landing), --pk-io for wipes (the .magnetic-btn curve)
+   ───────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.pk-pop,
+.pk-scrim,
+.pk-dialog {
+  --pk-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --pk-io: cubic-bezier(0.76, 0, 0.24, 1);
+}
+
+/* ── Scrim (phone sheets + confirm dialog) ─────────────────────────────────────────────────────── */
+.pk-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: none;
+  background: rgb(4 4 4 / 0.66);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  transition: opacity 0.35s var(--pk-out);
+}
+.pk-scrim[data-state='open'] { opacity: 1; }
+.pk-scrim--modal { display: block; }
+@media (max-width: 639px) {
+  .pk-scrim { display: block; }
+}
+
+/* ── Floating panel ────────────────────────────────────────────────────────────────────────────── */
+.pk-pop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9001;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #0c0c0c;
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.9), 0 2px 0 0 rgb(255 255 255 / 0.015) inset;
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  /* The curtain: the panel is revealed from the edge it hangs off. The inset overshoots sideways and down so
+     the drop shadow is never clipped. */
+  clip-path: inset(0 -48px calc(100% + 1px) -48px);
+  transform: translate3d(0, -8px, 0);
+  transition:
+    opacity 0.2s var(--pk-out),
+    transform 0.5s var(--pk-out),
+    clip-path 0.5s var(--pk-out);
+}
+.pk-pop[data-side='top'] {
+  clip-path: inset(calc(100% + 1px) -48px 0 -48px);
+  transform: translate3d(0, 8px, 0);
+}
+.pk-pop[data-state='open'] {
+  opacity: 1;
+  pointer-events: auto;
+  clip-path: inset(0 -48px -72px -48px);
+  transform: none;
+}
+.pk-pop[data-side='top'][data-state='open'] {
+  clip-path: inset(-72px -48px 0 -48px);
+}
+.pk-pop:focus-visible { outline: none; }
+
+/* Leading-edge hairline: the same left-to-right draw as the .magnetic-btn wipe. */
+.pk-pop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.7s var(--pk-io) 0.04s;
+  z-index: 3;
+  pointer-events: none;
+}
+.pk-pop[data-side='top']::before { top: auto; bottom: -1px; }
+.pk-pop[data-state='open']::before { transform: scaleX(1); }
+
+/* ── Phone: the panel becomes a sheet ──────────────────────────────────────────────────────────── */
+.pk-grip { display: none; }
+@media (max-width: 639px) {
+  .pk-pop[data-sheet] {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    max-height: min(74vh, 560px) !important;
+    border-width: 1px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    opacity: 1;
+    clip-path: none;
+    transform: translate3d(0, 100%, 0);
+    transition: transform 0.55s var(--pk-out);
+  }
+  .pk-pop[data-sheet][data-state='open'] { transform: none; }
+  .pk-pop[data-sheet]::before { top: -1px; bottom: auto; }
+  .pk-pop[data-sheet] .pk-grip {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 3px;
+    margin: 10px auto 2px;
+    background: #2a2a2a;
+  }
+}
+
+.pk-title {
+  display: none;
+  flex: none;
+  padding: 10px 18px 12px;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(245 243 239 / 0.4);
+}
+@media (max-width: 639px) {
+  .pk-pop[data-sheet] .pk-title { display: block; }
+}
+
+/* ── Options ───────────────────────────────────────────────────────────────────────────────────── */
+.pk-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0;
+  outline: none;
+  /* The scrollbar is hidden site-wide, so the edges fade instead to say "there is more". */
+  --pk-fade-t: 0px;
+  --pk-fade-b: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--pk-fade-t), #000 calc(100% - var(--pk-fade-b)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--pk-fade-t), #000 calc(100% - var(--pk-fade-b)), transparent 100%);
+}
+.pk-list[data-more-above='true'] { --pk-fade-t: 22px; }
+.pk-list[data-more-below='true'] { --pk-fade-b: 22px; }
+
+.pk-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 16px 0 20px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: rgb(245 243 239 / 0.58);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.3s var(--pk-out), background-color 0.3s var(--pk-out);
+}
+.pk-opt::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  background: var(--orange);
+  opacity: 0.5;
+  transform: scaleY(0);
+  transition: transform 0.4s var(--pk-out), opacity 0.3s;
+}
+.pk-opt[data-active='true'] {
+  background: rgb(245 243 239 / 0.035);
+  color: var(--paper);
+}
+.pk-opt[data-active='true']::before { transform: scaleY(1); }
+.pk-opt[aria-selected='true'] { color: var(--paper); }
+.pk-opt[aria-selected='true']::before { transform: scaleY(1); opacity: 1; }
+.pk-opt[aria-disabled='true'] { opacity: 0.3; cursor: not-allowed; }
+.pk-opt-label { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-opt-hint {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(245 243 239 / 0.28);
+}
+.pk-opt-hit { color: var(--orange); }
+.pk-tick {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--orange);
+}
+.pk-tick path {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  transition: stroke-dashoffset 0.5s var(--pk-out) 0.06s;
+}
+.pk-opt[aria-selected='true'] .pk-tick path { stroke-dashoffset: 0; }
+
+.pk-empty {
+  padding: 22px 20px 24px;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(245 243 239 / 0.32);
+}
+
+/* ── Search row ────────────────────────────────────────────────────────────────────────────────── */
+.pk-search {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid #1a1a1a;
+  color: rgb(245 243 239 / 0.4);
+}
+.pk-search::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.6s var(--pk-io);
+}
+.pk-search:focus-within::after { transform: scaleX(1); }
+.pk-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  outline: none !important;
+  font: inherit;
+  font-size: 12px;
+  color: var(--paper);
+}
+.pk-search input::placeholder { color: rgb(245 243 239 / 0.28); }
+.pk-count {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgb(245 243 239 / 0.28);
+}
+.pk-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: rgb(245 243 239 / 0.45);
+  transition: color 0.3s, opacity 0.3s;
+}
+.pk-clear:hover { color: var(--paper); }
+
+/* ── Year grid ─────────────────────────────────────────────────────────────────────────────────── */
+.pk-yearhead {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 46px;
+  border-bottom: 1px solid #1a1a1a;
+}
+.pk-yearhead-label {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(245 243 239 / 0.5);
+}
+.pk-nav {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  border-left: 1px solid #1a1a1a;
+  color: rgb(245 243 239 / 0.5);
+  transition: color 0.3s, background-color 0.3s;
+}
+.pk-nav:hover:not(:disabled) { color: var(--paper); background: rgb(245 243 239 / 0.035); }
+.pk-nav:disabled { opacity: 0.2; cursor: default; }
+.pk-years {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  background: #151515;
+  outline: none;
+}
+.pk-year {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 46px;
+  background: #0c0c0c;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgb(245 243 239 / 0.6);
+  cursor: pointer;
+  transition: color 0.3s var(--pk-out), background-color 0.3s var(--pk-out);
+}
+.pk-year[data-active='true'] { background: #141414; color: var(--paper); }
+.pk-year[aria-selected='true'] { background: var(--paper); color: #080808; }
+.pk-year[aria-disabled='true'] { opacity: 0.22; cursor: not-allowed; }
+.pk-year[data-now='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+.pk-years[data-dir='next'] .pk-year { animation: pk-year-in 0.55s var(--pk-out) both; }
+.pk-years[data-dir='prev'] .pk-year { animation: pk-year-in 0.55s var(--pk-out) both; animation-name: pk-year-in-rev; }
+@keyframes pk-year-in { from { opacity: 0; transform: translate3d(10px, 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes pk-year-in-rev { from { opacity: 0; transform: translate3d(-10px, 0, 0); } to { opacity: 1; transform: none; } }
+
+/* ── Trigger chevron ───────────────────────────────────────────────────────────────────────────── */
+.pk-chev { transition: transform 0.5s var(--pk-out), color 0.3s; }
+[aria-expanded='true'] .pk-chev { transform: rotate(180deg); color: var(--orange); }
+
+/* ── Stepper ───────────────────────────────────────────────────────────────────────────────────── */
+.pk-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  color: rgb(245 243 239 / 0.5);
+  transition: color 0.3s, background-color 0.3s;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.pk-step:hover:not(:disabled) { color: var(--paper); background: rgb(245 243 239 / 0.04); }
+.pk-step:active:not(:disabled) { background: rgb(255 77 0 / 0.14); color: var(--orange); }
+.pk-step:disabled { opacity: 0.22; cursor: default; }
+.pk-readout { transition: color 0.3s; }
+.pk-readout[data-editing='true'] { color: var(--orange); }
+.pk-readout:focus-visible { outline: none; }
+.pk-rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--orange);
+  transform-origin: left;
+  transition: transform 0.6s var(--pk-out);
+  pointer-events: none;
+}
+
+/* ── Checkbox ──────────────────────────────────────────────────────────────────────────────────── */
+.pk-check {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  background: #111;
+  border: 1px solid #2a2a2a;
+  color: #fff;
+  transition: border-color 0.4s var(--pk-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.pk-check::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.45s var(--pk-io);
+}
+.pk-check[aria-checked='true'] { border-color: var(--orange); }
+.pk-check[aria-checked='true']::before { transform: scaleX(1); }
+.pk-check svg { position: relative; width: 10px; height: 10px; }
+.pk-check svg path {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  transition: stroke-dashoffset 0.4s var(--pk-out);
+}
+.pk-check[aria-checked='true'] svg path { stroke-dashoffset: 0; transition-delay: 0.14s; }
+label:hover > .pk-check:not([aria-checked='true']),
+.pk-check:hover:not([aria-checked='true']) { border-color: rgb(255 77 0 / 0.55); }
+.pk-check[aria-invalid='true'] { border-color: var(--orange); }
+
+/* ── File drop ─────────────────────────────────────────────────────────────────────────────────── */
+.pk-drop { position: relative; }
+.pk-drop-corner {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid #3a3a3a;
+  transition: transform 0.55s var(--pk-out), border-color 0.4s;
+  pointer-events: none;
+}
+.pk-drop-corner[data-c='tl'] { top: 8px; left: 8px; border-width: 1px 0 0 1px; transform: translate(-3px, -3px); }
+.pk-drop-corner[data-c='tr'] { top: 8px; right: 8px; border-width: 1px 1px 0 0; transform: translate(3px, -3px); }
+.pk-drop-corner[data-c='bl'] { bottom: 8px; left: 8px; border-width: 0 0 1px 1px; transform: translate(-3px, 3px); }
+.pk-drop-corner[data-c='br'] { bottom: 8px; right: 8px; border-width: 0 1px 1px 0; transform: translate(3px, 3px); }
+.pk-drop:hover .pk-drop-corner,
+.pk-drop[data-over='true'] .pk-drop-corner,
+.pk-drop:has(button:focus-visible) .pk-drop-corner { transform: none; border-color: var(--orange); }
+.pk-drop-plus { transition: border-color 0.4s, color 0.4s, transform 0.55s var(--pk-out), background-color 0.4s; }
+.pk-drop[data-over='true'] .pk-drop-plus { transform: rotate(90deg) scale(1.12); border-color: var(--orange); color: var(--orange); }
+
+/* ── Disclosure ────────────────────────────────────────────────────────────────────────────────── */
+.pk-disc-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.6s var(--pk-out);
+}
+.pk-disc-body[data-open='true'] { grid-template-rows: 1fr; }
+.pk-disc-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity 0.35s var(--pk-out); }
+.pk-disc-body[data-open='true'] .pk-disc-inner { opacity: 1; transition-duration: 0.6s; transition-delay: 0.08s; }
+.pk-glyph { position: relative; display: block; width: 11px; height: 11px; flex: none; }
+.pk-glyph::before,
+.pk-glyph::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+  transition: transform 0.55s var(--pk-out), opacity 0.3s;
+}
+.pk-glyph::before { left: 0; right: 0; top: 5px; height: 1px; }
+.pk-glyph::after { top: 0; bottom: 0; left: 5px; width: 1px; }
+[aria-expanded='true'] .pk-glyph::after { transform: rotate(90deg); opacity: 0; }
+
+/* ── Confirm dialog ────────────────────────────────────────────────────────────────────────────── */
+.pk-dialog-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 9001;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.pk-dialog {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  overflow: hidden;
+  background: #0c0c0c;
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 40px 90px -24px rgb(0 0 0 / 0.95);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 16px, 0) scale(0.985);
+  transition: opacity 0.3s var(--pk-out), transform 0.6s var(--pk-out);
+}
+.pk-dialog[data-state='open'] { opacity: 1; pointer-events: auto; transform: none; }
+.pk-dialog[data-tone='danger'] { border-color: rgb(255 77 0 / 0.34); }
+.pk-dialog::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  background: var(--orange);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.8s var(--pk-io) 0.08s;
+}
+.pk-dialog[data-state='open']::before { transform: scaleX(1); }
+.pk-dialog:focus-visible { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-pop,
+  .pk-pop::before,
+  .pk-scrim,
+  .pk-dialog,
+  .pk-dialog::before,
+  .pk-opt,
+  .pk-opt::before,
+  .pk-tick path,
+  .pk-chev,
+  .pk-check::before,
+  .pk-check svg path,
+  .pk-disc-body,
+  .pk-disc-inner,
+  .pk-glyph::before,
+  .pk-glyph::after,
+  .pk-rule,
+  .pk-drop-corner,
+  .pk-drop-plus { transition-duration: 0.01s !important; transition-delay: 0s !important; }
+  .pk-years .pk-year { animation: none !important; }
+}
