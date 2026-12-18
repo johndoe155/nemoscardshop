@@ -81,7 +81,7 @@ export function AdminsPanel({ viewerId }: { viewerId: string }) {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error?.message ?? "Couldn’t add that admin — try again.");
-      setMessage({ tone: "success", text: `${data.admin.email} added as ${data.admin.role}. They sign in with a magic link at ${data.signInUrl}.` });
+      setMessage({ tone: "success", text: `${data.admin.email} added as ${data.admin.role}. We emailed a sign-in link to them (it expires in 15 minutes). If it lapses, they can request a new one at ${data.signInUrl}.` });
       setEmail("");
       setDisplayName("");
       setRole("staff");
@@ -292,7 +292,7 @@ export function AdminsPanel({ viewerId }: { viewerId: string }) {
             {busyId === "new" ? "Adding…" : "Add admin"}
           </button>
           <p className="text-[10px] text-[#F5F3EF]/40 max-w-[420px]">
-            No password to share. They sign in with a magic link sent to that address.
+            No password to share. We email them a sign-in link as soon as you add them.
           </p>
         </div>
       </form>

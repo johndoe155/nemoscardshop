@@ -20,6 +20,7 @@ const NAV_ITEMS = [
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const session = await requireAdminPage();
+  const navItems = NAV_ITEMS.filter((item) => !item.ownerOnly || session.admin.role === "owner");
 
   return (
     <div className="min-h-screen bg-[#080808] text-[#F5F3EF]">
@@ -37,7 +38,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
             </Link>
 
             <nav className="hidden md:flex items-center gap-1 font-mono text-[11px] uppercase tracking-wider">
-              {NAV_ITEMS.filter((item) => !item.ownerOnly || session.admin.role === "owner").map((item) => (
+              {navItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -64,6 +65,17 @@ export default async function AdminLayout({ children }: { children: ReactNode })
             </form>
           </div>
         </div>
+        <nav className="md:hidden flex items-center gap-1 overflow-x-auto px-4 pb-3 font-mono text-[11px] uppercase tracking-wider">
+          {navItems.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="shrink-0 px-3 py-1.5 rounded bg-[#141414] border border-[#2A2A2A] text-[#F5F3EF]/70 hover:text-white"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
       </header>
 
       {/* Main Content */}

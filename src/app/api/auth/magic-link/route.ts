@@ -3,6 +3,7 @@ import { findAdminByEmail } from "@/lib/db/admins";
 import { issueMagicLink } from "@/lib/auth/magicLink";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { after } from "next/server";
+import { flushEmailOutbox } from "@/lib/email/deliver";
 import { ApiError, badRequest, getClientIp, ok, parse, readJson, route, serviceUnavailable } from "@/lib/api/http";
 import { magicLinkSchema } from "@/lib/validators";
 
@@ -35,6 +36,7 @@ export const POST = route(async (req) => {
   if (admin && admin.is_active) {
     after(async () => {
       await issueMagicLink(admin, ip).catch((err) => console.error("[auth] magic link failed", err));
+      await flushEmailOutbox().catch((err) => console.error("[auth] outbox flush failed", err));
     });
   }
 

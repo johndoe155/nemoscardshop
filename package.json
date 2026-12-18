@@ -15,7 +15,6 @@
     "test:coverage": "vitest run --coverage",
     "verify": "npm run typecheck && npm run test && npm run lint",
     "fonts": "node scripts/copy-fonts.mjs --strict",
-    "email:images": "node scripts/copy-fonts.mjs --strict && node scripts/email-images.mjs",
     "assets:check": "node scripts/check-static-assets.mjs",
     "db:push": "supabase db push",
     "db:test": "sh -c 'test -n \"$DATABASE_URL\" || { echo \"Set DATABASE_URL to a direct Postgres connection string (Supabase dashboard → Connect)\"; exit 1; }; for f in supabase/tests/*.sql; do echo \"→ $f\"; psql -v ON_ERROR_STOP=1 -f \"$f\" \"$DATABASE_URL\" || exit 1; done'",

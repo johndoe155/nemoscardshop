@@ -1,9 +1,12 @@
 import { countActiveOwners, createAdmin, findAdminByEmail, listAdminDirectory, resetAdminTotp, toAdminSummary, updateAdmin } from "@/lib/db/admins";
 import { writeAudit } from "@/lib/db/audit";
 import { adminRoute } from "@/lib/api/admin";
+import { after } from "next/server";
+import { issueMagicLink } from "@/lib/auth/magicLink";
+import { flushEmailOutbox } from "@/lib/email/deliver";
 import { requireOwnerApi } from "@/lib/auth/guard";
 import { revokeAllSessions } from "@/lib/auth/session";
-import { badRequest, conflict, created, notFound, ok, parse, readJson } from "@/lib/api/http";
+import { badRequest, conflict, created, getClientIp, notFound, ok, parse, readJson } from "@/lib/api/http";
 import { adminInviteSchema, adminUpdateSchema } from "@/lib/validators";
 import { appUrl } from "@/lib/env";
 
@@ -56,11 +59,21 @@ export const POST = adminRoute(async (req, _ctx, authed, ipHash) => {
     ipHash,
   });
 
+  // Email the new admin their first sign-in link right away, off the request's critical path.
+  // Same single-use, 15-minute link as /admin/login; a failure is logged and the owner can still
+  // tell them to request a fresh link at the sign-in page.
+  const inviteIp = getClientIp(req);
+  after(async () => {
+    await issueMagicLink(restored, inviteIp).catch((err) => console.error("[admins] invite sign-in link failed", err));
+    await flushEmailOutbox().catch((err) => console.error("[admins] invite outbox flush failed", err));
+  });
+
   return created({
     admin: toAdminSummary(restored),
     // Shown in the UI so the owner knows exactly what to tell the new admin.
     signInUrl: `${appUrl()}/admin/login`,
-    note: "They sign in with a magic link sent to this address, so there is no password to share.",
+    inviteEmailQueued: true,
+    note: "A sign-in link is being emailed to this address, so there is no password to share.",
   });
 });
 

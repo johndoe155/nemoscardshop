@@ -1,11 +1,16 @@
-import { EMAIL_ART } from "@/lib/email/art.generated";
 import { appUrl } from "@/lib/env";
 import { formatCents } from "@/lib/pricing/catalog";
 
 /**
  * Transactional email templates — inline-styled HTML (email clients strip <style>) plus a plain
- * text alternative. Visual language mirrors the site: near-black surfaces, cream copy, orange mono
+ * text alternative. Visual language mirrors the site: near-black surfaces, cream copy, orange
  * labels, sharp corners.
+ *
+ * There are no images: headings, labels, row names and buttons are all live text.
+ *   • Clients that support web fonts (Apple Mail, iOS Mail, Thunderbird…) load the site's own font
+ *     files through fontFaces() and show Syne / Manrope / Mona Sans exactly as the site does.
+ *   • Gmail and Outlook ignore @font-face, so every `font-family` below is a stack that continues
+ *     into the closest fonts those clients actually have (see F).
  */
 
 export interface EmailMessage {
@@ -24,18 +29,46 @@ const C = {
   dim: "rgba(245,243,239,0.6)",
   faint: "rgba(245,243,239,0.4)",
   orange: "#FF4D00",
+  /**
+   * `faint` pre-mixed over the two row surfaces. Row names used to be images that carried their own
+   * colour; as live text they need a colour Outlook for Windows understands (it drops `rgba()`).
+   */
+  rowLabel: "#6C6B6A",
+  rowLabelAlt: "#72716F",
 };
 
 /**
- * Brand type in email, in two layers. Clients that support web fonts (Apple Mail, iOS Mail) load the
- * site's own files through fontFaces(). Gmail ignores @font-face, so headings, buttons and labels are
- * also rendered to images (art()). Body copy stays live text.
+ * Font stacks. The first family is the site's own face (what Apple Mail & co. load); the rest are
+ * what Gmail and Outlook fall back to, chosen to sit as close to it as stock fonts allow:
+ *   • Manrope (body, buttons): a clean geometric sans. 'Avenir Next' on Apple devices is the nearest
+ *     shape; elsewhere Arial, which is also the metric match the site itself uses for its own
+ *     `Manrope Fallback` (globals.css), so line breaks land where they do on the site.
+ *   • Mona Sans (labels, small print): a grotesque in the Helvetica/Arial mould, and again Arial is
+ *     the site's own `Mona Sans Fallback`.
+ *   • Syne 800 (headings): very wide and very heavy. 'Arial Black' is the closest wide, heavy stock
+ *     face on Windows and macOS; 'Avenir Next' (Heavy at weight 800) covers iOS; Android resolves
+ *     `sans-serif` at weight 800 to Roboto Black.
  */
 const F = {
-  body: "'Manrope',Arial,sans-serif",
-  label: "'Mona Sans',Arial,sans-serif",
-  head: "'Syne','Manrope',Arial,sans-serif",
+  body: "'Manrope','Avenir Next','Helvetica Neue',Arial,sans-serif",
+  label: "'Mona Sans','Helvetica Neue',Helvetica,Arial,sans-serif",
+  head: "'Syne','Arial Black','Avenir Next','Helvetica Neue',Arial,sans-serif",
 };
+
+/**
+ * Font declarations in longhand. Outlook for Windows parses only part of the `font:` shorthand (it can
+ * lose the family or the line-height), which would silently discard the fallback stack.
+ */
+const ft = (role: keyof typeof F, weight: number, size: number, lineHeight: string) =>
+  `font-family:${F[role]};font-weight:${weight};font-size:${size}px;line-height:${lineHeight}`;
+
+/**
+ * Outlook for Windows (Word engine) ignores @font-face and can drop to Times New Roman when a web
+ * font heads the stack. This conditional block, which every other client reads as a comment, pins it
+ * to the closest fonts it has. 'Arial Black' is already a black weight, so bold is switched off for
+ * it (Word would otherwise smear a synthetic bold on top).
+ */
+const MSO_FONTS = `<!--[if mso]><style>body,table,td,p,div,a,span,strong,h1{font-family:Arial,sans-serif !important}h1{font-family:'Arial Black',Arial,sans-serif !important;font-weight:normal !important}</style><![endif]-->`;
 
 const esc = (s: unknown) =>
   String(s ?? "")
@@ -51,56 +84,45 @@ function formatDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOpt
   return d.toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
 }
 
-/** The same files the site serves from /fonts/, referenced by absolute URL. */
+/**
+ * The same files the site serves from /fonts/, referenced by absolute URL, with the site's own
+ * weight ranges and unicode-ranges (see globals.css) so glyph coverage matches the site.
+ */
 function fontFaces(): string {
   const face = (family: string, weight: string, file: string, range = "") =>
-    `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;src:url('${appUrl()}/fonts/${file}') format('woff2');${range}}`;
+    `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url('${appUrl()}/fonts/${file}') format('woff2');${range}}`;
   return [
-    face("Manrope", "200 800", "manrope/manrope-latin-wght-normal.woff2", "unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2122;"),
-    face("Manrope", "200 800", "manrope/manrope-latin-ext-wght-normal.woff2", "unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB;"),
-    face("Manrope", "200 800", "manrope/manrope-vietnamese-wght-normal.woff2", "unicode-range:U+0102-0103,U+01A0-01B0,U+1EA0-1EF9;"),
+    face("Manrope", "200 800", "manrope/manrope-latin-wght-normal.woff2", "unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;"),
+    face("Manrope", "200 800", "manrope/manrope-latin-ext-wght-normal.woff2", "unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;"),
+    face("Manrope", "200 800", "manrope/manrope-vietnamese-wght-normal.woff2", "unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB;"),
     face("Mona Sans", "200 900", "mona-sans/mona-sans-latin-wght-normal.woff2"),
     face("Syne", "400 800", "syne/syne-latin-wght-normal.woff2"),
   ].join("");
 }
 
-/** Same splitting as scripts/email-images.mjs: one image per word, so lines wrap like real text. */
-function chunks(style: string, text: string): string[] {
-  const words = text.split(" ");
-  const tail = words.slice(-2).join(" ");
-  if ((style === "head" || style === "cta") && words.length > 2 && tail.length <= 12) words.splice(-2, 2, tail);
-  return words;
-}
-
-/** Brand-font images for `text`, or escaped live text if any word has not been generated. */
-function art(style: "head" | "brand" | "row" | "rowAlt" | "cta", text: string): string {
-  const words = chunks(style, text);
-  const found = words.map((w) => EMAIL_ART[`${style}|${w.toUpperCase()}`]);
-  if (found.some((f) => !f)) return esc(text);
-  const imgs = found.map(([file, width, height, space], i) => {
-    const gap = i < words.length - 1 ? space : 0;
-    // The text styles only show through the alt text, when a client blocks images.
-    return `<img src="${appUrl()}/email/${file}" width="${width}" height="${height}" alt="${esc(words[i])} " style="display:inline-block;vertical-align:top;border:0;max-width:100%;height:auto;margin:0 ${gap}px 0 0;font-size:${style === "head" ? 20 : 10}px;line-height:${height}px;text-transform:uppercase">`;
-  });
-  // Rows are right-aligned in the value column only; labels and headings stay left.
-  return `<span style="display:block;line-height:0;text-align:left">${imgs.join("")}</span>`;
+/**
+ * A button that holds its shape in Outlook for Windows, which ignores padding and background on an
+ * inline <a>: the colour sits on a table cell (`bgcolor`, with `mso-padding-alt` for Outlook), while
+ * every other client uses the <a>'s own padding so the whole button is the tap target.
+ */
+function button(label: string, href: string, o: { top: number; bottom: number; padX: number; lineHeight: number }): string {
+  const pad = `16px ${o.padX}px`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:${o.top}px 0 ${o.bottom}px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.orange}" style="background:${C.orange};mso-padding-alt:${pad}"><a href="${esc(href)}" style="display:inline-block;padding:${pad};${ft("body", 600, 12, `${o.lineHeight}px`)};letter-spacing:0.14em;text-transform:uppercase;text-decoration:none;color:#FFFFFF"><span style="color:#FFFFFF">${esc(label)}</span></a></td></tr></table></td></tr></table>`;
 }
 
 function layout(opts: { heading: string; intro: string; body: string; cta?: { label: string; href: string }; footnote?: string }): string {
-  const cta = opts.cta
-    ? `<a href="${esc(opts.cta.href)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 20px;margin:28px 0 8px">${art("cta", opts.cta.label)}</a>`
-    : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fontFaces()}</style></head><body style="margin:0;background:${C.bg};padding:32px 16px;font-family:${F.body};color:${C.text}">
+  const cta = opts.cta ? button(opts.cta.label, opts.cta.href, { top: 28, bottom: 8, padX: 20, lineHeight: 16 }) : "";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fontFaces()}</style>${MSO_FONTS}</head><body style="margin:0;background:${C.bg};padding:32px 16px;font-family:${F.body};color:${C.text}">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:${C.surface};border:1px solid ${C.border}">
-    <tr><td style="padding:20px 28px;border-bottom:1px solid ${C.border};font:500 10px/1 ${F.label};letter-spacing:0.3em;color:${C.orange}">${art("brand", "NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.")}</td></tr>
+    <tr><td style="padding:20px 28px;border-bottom:1px solid ${C.border};${ft("label", 500, 10, "14px")};letter-spacing:0.3em;text-transform:uppercase;color:${C.orange}">NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.</td></tr>
     <tr><td style="padding:32px 28px 8px">
-      <h1 style="margin:0 0 16px;font:800 28px/1 ${F.head};letter-spacing:-0.02em;text-transform:uppercase">${art("head", opts.heading)}</h1>
-      <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:${C.text}">${opts.intro}</p>
+      <h1 style="margin:0 0 16px;${ft("head", 800, 28, "30px")};letter-spacing:-0.02em;text-transform:uppercase;color:${C.text};word-break:break-word;overflow-wrap:break-word">${esc(opts.heading)}</h1>
+      <p style="margin:0 0 12px;font-family:${F.body};font-size:15px;line-height:1.6;color:${C.text}">${opts.intro}</p>
       ${opts.body}
       ${cta}
     </td></tr>
-    ${opts.footnote ? `<tr><td style="padding:8px 28px 28px;font:400 11px/1.6 ${F.label};color:${C.faint}">${opts.footnote}</td></tr>` : ""}
-    <tr><td style="padding:20px 28px;border-top:1px solid ${C.border};font:400 11px/1.6 ${F.label};color:${C.faint}">You&apos;re receiving this because of an order or request on nemoscardshop.us. Questions? Reply to this email and a human answers.</td></tr>
+    ${opts.footnote ? `<tr><td style="padding:8px 28px 28px;${ft("label", 400, 11, "1.6")};color:${C.faint}">${opts.footnote}</td></tr>` : ""}
+    <tr><td style="padding:20px 28px;border-top:1px solid ${C.border};${ft("label", 400, 11, "1.6")};color:${C.faint}">You&apos;re receiving this because of an order or request on nemoscardshop.us. Questions? Reply to this email and a human answers.</td></tr>
   </table></body></html>`;
 }
 
@@ -108,12 +130,12 @@ function rowsHtml(rows: [string, string][]): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border:1px solid ${C.border}">${rows
     .map(
       ([k, v], i) =>
-        `<tr style="${i % 2 ? `background:${C.surface2}` : ""}"><td style="padding:12px 14px;font:500 10px/1.4 ${F.label};letter-spacing:0.16em;text-transform:uppercase;color:${C.faint};width:44%">${art(i % 2 ? "rowAlt" : "row", k)}</td><td style="padding:12px 14px;font-size:14px;text-align:right">${v}</td></tr>`
+        `<tr style="${i % 2 ? `background:${C.surface2}` : ""}"><td style="padding:12px 14px;${ft("label", 500, 10, "14px")};letter-spacing:0.16em;text-transform:uppercase;color:${i % 2 ? C.rowLabelAlt : C.rowLabel};width:44%">${esc(k)}</td><td style="padding:12px 14px;font-family:${F.body};font-size:14px;text-align:right">${v}</td></tr>`
     )
     .join("")}</table>`;
 }
 
-const label = (text: string) => `<div style="font:500 10px/1 ${F.label};letter-spacing:0.3em;color:${C.orange};text-transform:uppercase;margin:24px 0 8px">${art("brand", text)}</div>`;
+const label = (text: string) => `<div style="${ft("label", 500, 10, "14px")};letter-spacing:0.3em;color:${C.orange};text-transform:uppercase;margin:24px 0 8px">${esc(text)}</div>`;
 
 /* ── Orders ─────────────────────────────────────────────────────────────────── */
 
@@ -144,7 +166,7 @@ export function orderConfirmation(o: OrderEmailContext): EmailMessage {
   const itemRows = o.items
     .map(
       (i) =>
-        `<tr><td style="padding:10px 14px;border-bottom:1px solid ${C.border}"><div style="font-size:14px;font-weight:600">${esc(i.title)}</div><div style="font:400 11px/1.5 ${F.label};color:${C.dim}">${esc(i.detail)} • ×${i.quantity}</div></td><td style="padding:10px 14px;border-bottom:1px solid ${C.border};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${esc(formatCents(i.amountCents, { withCents: true }))}</td></tr>`
+        `<tr><td style="padding:10px 14px;border-bottom:1px solid ${C.border}"><div style="font-family:${F.body};font-size:14px;font-weight:600">${esc(i.title)}</div><div style="${ft("label", 400, 11, "1.5")};color:${C.dim}">${esc(i.detail)} • ×${i.quantity}</div></td><td style="padding:10px 14px;border-bottom:1px solid ${C.border};font-family:${F.body};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${esc(formatCents(i.amountCents, { withCents: true }))}</td></tr>`
     )
     .join("");
   const body = `
@@ -156,7 +178,7 @@ export function orderConfirmation(o: OrderEmailContext): EmailMessage {
       ["Total paid", `<strong>${esc(formatCents(o.totalCents, { withCents: true }))}</strong>`],
     ])}
     ${label("What happens next")}
-    <p style="margin:0;font-size:14px;line-height:1.6;color:${C.dim}">Your artwork is tucked safely in the vault and queued for design. Slabs ship ${o.productionDaysMin}–${o.productionDaysMax} days after production starts${o.estimatedShipBy ? ` (right now we’re aiming for <strong style="color:${C.text}">${esc(formatDate(o.estimatedShipBy, { weekday: "short", month: "short", day: "numeric" }))}</strong>)` : ""}. We email you at every stage, and the tracking page below always shows exactly where things stand.</p>`;
+    <p style="margin:0;font-family:${F.body};font-size:14px;line-height:1.6;color:${C.dim}">Your artwork is tucked safely in the vault and queued for design. Slabs ship ${o.productionDaysMin}–${o.productionDaysMax} days after production starts${o.estimatedShipBy ? ` (right now we’re aiming for <strong style="color:${C.text}">${esc(formatDate(o.estimatedShipBy, { weekday: "short", month: "short", day: "numeric" }))}</strong>)` : ""}. We email you at every stage, and the tracking page below always shows exactly where things stand.</p>`;
   return {
     subject: `Order ${o.orderNumber} confirmed: we're on it`,
     html: layout({
@@ -376,7 +398,7 @@ export function partnershipAcknowledgement(o: { projectName: string; responseHou
     html: layout({
       heading: "Inquiry received. It's with Nemo",
       intro: `Thanks for thinking of us for <strong>${esc(o.projectName)}</strong>. Nemo reads every partnership note himself and replies within <strong>${o.responseHours} hours</strong>, usually a lot sooner.`,
-      body: `<p style="margin:0;font-size:14px;line-height:1.6;color:${C.dim}">Got reference images, a deck or a contract address? Just hit reply. It lands in the same thread and we&apos;ll take it from there.</p>`,
+      body: `<p style="margin:0;font-family:${F.body};font-size:14px;line-height:1.6;color:${C.dim}">Got reference images, a deck or a contract address? Just hit reply. It lands in the same thread and we&apos;ll take it from there.</p>`,
       footnote: `No auto-quotes, no drip sequences. One human, one reply. Promise.`,
     }),
     text: `NEMO'S CARD SHOP: INQUIRY RECEIVED\n\nThanks for "${o.projectName}". Nemo replies within ${o.responseHours} hours.\n${o.supportEmail}`,
@@ -398,7 +420,7 @@ export function partnershipNotification(o: { inquiry: InquiryEmailContext; admin
         ["Collection link", i.collectionLink ? `<a href="${esc(i.collectionLink)}" style="color:${C.orange}">open</a>` : "—"],
         ["Message", i.message ? esc(i.message).slice(0, 600) : "—"],
       ])}
-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:8px 0">Open in admin</a>`,
+      ${button("Open in admin", o.adminUrl, { top: 8, bottom: 8, padX: 28, lineHeight: 12 })}`,
     }),
     text: [
       `NEW PARTNERSHIP INQUIRY`,
@@ -429,8 +451,8 @@ export function contactNotification(o: {
     html: layout({
       heading: "New support message",
       intro: `<strong>${esc(o.name)}</strong> &lt;<a href="mailto:${esc(o.email)}" style="color:${C.text}">${esc(o.email)}</a>&gt;${o.orderNumber ? ` • order <span style="font-family:${F.label}">${esc(o.orderNumber)}</span>` : ""}`,
-      body: `<p style="margin:0;padding:16px;background:${C.surface2};border:1px solid ${C.border};font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(o.message)}</p>
-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:8px 0">Open in admin</a>`,
+      body: `<p style="margin:0;padding:16px;background:${C.surface2};border:1px solid ${C.border};font-family:${F.body};font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(o.message)}</p>
+      ${button("Open in admin", o.adminUrl, { top: 8, bottom: 8, padX: 28, lineHeight: 12 })}`,
     }),
     text: `NEW SUPPORT MESSAGE\n\nFrom: ${o.name} <${o.email}>${o.orderNumber ? `\nOrder: ${o.orderNumber}` : ""}\n\n${o.message}\n\nAdmin: ${o.adminUrl}`,
   };
@@ -442,8 +464,8 @@ export function newOrderNotification(o: { orderNumber: string; customerName: str
     html: layout({
       heading: "New paid order",
       intro: `<strong style="font-family:${F.label};letter-spacing:0.08em">${esc(o.orderNumber)}</strong> • ${esc(o.customerName)} • <a href="mailto:${esc(o.email)}" style="color:${C.text}">${esc(o.email)}</a>`,
-      body: `${o.items.map((i) => `<div style="padding:10px 0;border-bottom:1px solid ${C.border}"><div style="font-size:14px;font-weight:600">${esc(i.title)}</div><div style="font:400 11px/1.5 ${F.label};color:${C.dim}">${esc(i.detail)} • ×${i.quantity} • ${esc(formatCents(i.amountCents, { withCents: true }))}</div></div>`).join("")}
-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:20px 0 8px">Open order</a>`,
+      body: `${o.items.map((i) => `<div style="padding:10px 0;border-bottom:1px solid ${C.border}"><div style="font-family:${F.body};font-size:14px;font-weight:600">${esc(i.title)}</div><div style="${ft("label", 400, 11, "1.5")};color:${C.dim}">${esc(i.detail)} • ×${i.quantity} • ${esc(formatCents(i.amountCents, { withCents: true }))}</div></div>`).join("")}
+      ${button("Open order", o.adminUrl, { top: 20, bottom: 8, padX: 28, lineHeight: 12 })}`,
     }),
     text: `NEW PAID ORDER\n\n${o.orderNumber} — ${o.customerName} <${o.email}> — ${formatCents(o.totalCents, { withCents: true })}\n${o.items.map((i) => `• ${i.title} (${i.detail}) ×${i.quantity}`).join("\n")}\n\nAdmin: ${o.adminUrl}`,
   };
@@ -481,7 +503,7 @@ export function magicLinkEmail(o: { url: string; email: string; ttlMinutes: numb
     html: layout({
       heading: "Sign in to the vault",
       intro: `This link signs you into the admin as <strong>${esc(o.email)}</strong>. It works exactly once and expires in <strong>${o.ttlMinutes} minutes</strong>.`,
-      body: `<p style="margin:0;font:400 11px/1.6 ${F.label};color:${C.faint};word-break:break-all">${esc(o.url)}</p>`,
+      body: `<p style="margin:0;${ft("label", 400, 11, "1.6")};color:${C.faint};word-break:break-all">${esc(o.url)}</p>`,
       cta: { label: "Sign in", href: o.url },
       footnote: `Didn’t request this? Ignore it; the link dies on its own.`,
     }),
@@ -517,7 +539,7 @@ export function backInStock(args: { itemTitle: string; itemUrl: string; supportE
   const html = layout({
     heading: "It's back",
     intro: `<strong>${esc(itemTitle)}</strong> is back in stock: limited units, first come.`,
-    body: `<p style="margin:0;color:${C.faint};font-size:13px;line-height:1.6">You asked to be told when this returned. We won't email you about it again unless you ask. Questions go to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a>.</p>`,
+    body: `<p style="margin:0;color:${C.faint};font-family:${F.body};font-size:13px;line-height:1.6">You asked to be told when this returned. We won't email you about it again unless you ask. Questions go to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a>.</p>`,
     cta: { label: "See it before it goes", href: itemUrl },
     footnote: `Don’t want these updates? <a href="${esc(unsubscribeUrl)}" style="color:${C.orange}">Stop restock emails for this piece</a>.`,
   });
@@ -544,7 +566,7 @@ export function waitlistConfirmation(args: { itemTitle: string; email: string; s
   const html = layout({
     heading: "You're on the list",
     intro: `We'll let you know the moment <strong>${esc(itemTitle)}</strong> is back in stock.`,
-    body: `<p style="margin:0;color:${C.faint};font-size:13px;line-height:1.6">No other mail from this unless you ask for it. Not you? Write to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a> and we'll remove ${esc(email)}.</p>`,
+    body: `<p style="margin:0;color:${C.faint};font-family:${F.body};font-size:13px;line-height:1.6">No other mail from this unless you ask for it. Not you? Write to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a> and we'll remove ${esc(email)}.</p>`,
     footnote: `Changed your mind? <a href="${esc(unsubscribeUrl)}" style="color:${C.orange}">Take this address off the list</a>.`,
   });
 

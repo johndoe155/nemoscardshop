@@ -1,0 +1,1397 @@
+diff -ruN a/package.json b/package.json
+--- a/package.json	2026-12-18 23:09:25.841533383 +0000
++++ b/package.json	2026-12-18 23:09:25.869760650 +0000
+@@ -15,7 +15,6 @@
+     "test:coverage": "vitest run --coverage",
+     "verify": "npm run typecheck && npm run test && npm run lint",
+     "fonts": "node scripts/copy-fonts.mjs --strict",
+-    "email:images": "node scripts/copy-fonts.mjs --strict && node scripts/email-images.mjs",
+     "assets:check": "node scripts/check-static-assets.mjs",
+     "db:push": "supabase db push",
+     "db:test": "sh -c 'test -n \"$DATABASE_URL\" || { echo \"Set DATABASE_URL to a direct Postgres connection string (Supabase dashboard → Connect)\"; exit 1; }; for f in supabase/tests/*.sql; do echo \"→ $f\"; psql -v ON_ERROR_STOP=1 -f \"$f\" \"$DATABASE_URL\" || exit 1; done'",
+diff -ruN a/scripts/email-images.mjs b/scripts/email-images.mjs
+--- a/scripts/email-images.mjs	2026-12-18 23:09:25.841795982 +0000
++++ b/scripts/email-images.mjs	1970-01-01 00:00:00.000000000 +0000
+@@ -1,144 +0,0 @@
+-#!/usr/bin/env node
+-/**
+- * Renders the email brand text to PNGs with the site's own font files, in headless Chrome, so it is
+- * pixel-true to the site. Run `npm run email:images`, then commit public/email/ and art.generated.ts.
+- * Re-run after changing a heading, button or label. No npm dependencies (needs Node 22 + Chrome).
+- */
+-import { spawn } from "node:child_process";
+-import { createHash } from "node:crypto";
+-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+-import { tmpdir } from "node:os";
+-import { join } from "node:path";
+-
+-const chrome = [
+-  process.env.CHROME_PATH,
+-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+-  `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe`,
+-  `${process.env["PROGRAMFILES(X86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`,
+-  "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+-].find((p) => p && existsSync(p));
+-if (!chrome) throw new Error("Chrome not found. Set CHROME_PATH to a Chrome, Chromium or Edge executable.");
+-
+-const face = (name, file) =>
+-  `@font-face{font-family:'${name}';font-weight:200 900;src:url(data:font/woff2;base64,${readFileSync(join("public/fonts", file)).toString("base64")})}`;
+-const FACES =
+-  face("Manrope", "manrope/manrope-latin-wght-normal.woff2") +
+-  face("Mona Sans", "mona-sans/mona-sans-latin-wght-normal.woff2") +
+-  face("Syne", "syne/syne-latin-wght-normal.woff2");
+-
+-/* Keep colours and sizes in step with templates.ts. */
+-const micro = { font: "500 10px 'Mona Sans'", height: 14 };
+-const STYLES = {
+-  head: { font: "800 28px 'Syne'", height: 30, spacing: "-0.02em", color: "#F5F3EF", bg: "#111111" },
+-  brand: { ...micro, spacing: "0.3em", color: "#FF4D00", bg: "#111111" },
+-  row: { ...micro, spacing: "0.16em", color: "rgba(245,243,239,0.4)", bg: "#111111" },
+-  rowAlt: { ...micro, spacing: "0.16em", color: "rgba(245,243,239,0.4)", bg: "#1A1A1A" },
+-  cta: { font: "600 12px 'Manrope'", height: 16, spacing: "0.14em", color: "#FFFFFF", bg: "#FF4D00" },
+-};
+-
+-/* Strings are read from the templates, so there is no second list to maintain. */
+-const source = readFileSync("src/lib/email/templates.ts", "utf8");
+-const find = (re) => [...source.matchAll(re)].map((m) => m[1]);
+-const rows = find(/\["([A-Z][^"]*)",/g);
+-const wanted = {
+-  head: find(/heading: "([^"]+)"/g),
+-  brand: ["NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.", ...find(/label\("([^"]+)"\)/g)],
+-  row: rows,
+-  rowAlt: rows,
+-  cta: find(/label: "([^"']+)"/g),
+-};
+-
+-/* Same splitting as chunks() in templates.ts. */
+-function chunks(style, text) {
+-  const words = text.split(" ");
+-  const tail = words.slice(-2).join(" ");
+-  if ((style === "head" || style === "cta") && words.length > 2 && tail.length <= 12) words.splice(-2, 2, tail);
+-  return words;
+-}
+-
+-const profile = mkdtempSync(join(tmpdir(), "email-art-"));
+-const flags = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`];
+-flags.push("--disable-gpu", "--disable-dev-shm-usage", "--no-first-run");
+-if (process.getuid?.() === 0) flags.push("--no-sandbox", "--no-zygote");
+-const browser = spawn(chrome, flags);
+-let log = "";
+-let exited = null;
+-browser.on("exit", (code, signal) => (exited = signal ?? `code ${code}`));
+-const failure = (what) => new Error(`${what} (${chrome}${exited ? `, exited with ${exited}` : ""}). Chrome said:\n${log.slice(-3000)}`);
+-const endpoint = await new Promise((resolve, reject) => {
+-  browser.stderr.on("data", (d) => {
+-    const m = /DevTools listening on (ws:\S+)/.exec((log += d));
+-    if (m) resolve(m[1]);
+-  });
+-  browser.on("error", reject);
+-  browser.on("close", () => reject(failure("Chrome quit before it was ready")));
+-});
+-const ws = new WebSocket(endpoint);
+-await new Promise((resolve, reject) => {
+-  const timer = setTimeout(() => reject(failure("Timed out connecting to Chrome")), 30_000);
+-  ws.onopen = () => resolve(clearTimeout(timer));
+-  ws.onerror = ws.onclose = () => {
+-    clearTimeout(timer);
+-    // Give a crashing Chrome a moment to flush its error output.
+-    setTimeout(() => reject(failure("Could not connect to Chrome")), 1000);
+-  };
+-});
+-const pending = new Map();
+-let id = 0;
+-let sessionId;
+-ws.onmessage = ({ data }) => {
+-  const msg = JSON.parse(data);
+-  pending.get(msg.id)?.(msg);
+-};
+-ws.onclose = () => pending.forEach((done) => done({ error: { message: failure("Chrome disconnected").message } }));
+-const send = (method, params = {}) =>
+-  new Promise((resolve, reject) => {
+-    pending.set(++id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+-    ws.send(JSON.stringify({ id, method, params, sessionId }));
+-  });
+-
+-try {
+-  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+-  sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+-  await send("Emulation.setDeviceMetricsOverride", { width: 600, height: 100, deviceScaleFactor: 3, mobile: false });
+-  const frameId = (await send("Page.getFrameTree")).frameTree.frame.id;
+-
+-  rmSync("public/email", { recursive: true, force: true });
+-  mkdirSync("public/email", { recursive: true });
+-  const art = {};
+-  for (const [name, texts] of Object.entries(wanted)) {
+-    const s = STYLES[name];
+-    for (const word of new Set(texts.flatMap((t) => chunks(name, t)).map((w) => w.toUpperCase()))) {
+-      const safe = word.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+-      const css = `font:${s.font};line-height:${s.height}px;letter-spacing:${s.spacing};color:${s.color};white-space:pre;display:inline-block`;
+-      await send("Page.setDocumentContent", {
+-        frameId,
+-        html: `<style>${FACES}body{margin:0;background:${s.bg}}</style><span id="w" style="${css}">${safe}</span><br><span id="s" style="${css}"> </span>`,
+-      });
+-      const { result, exceptionDetails } = await send("Runtime.evaluate", {
+-        awaitPromise: true,
+-        returnByValue: true,
+-        expression: `document.fonts.load("${s.font}").then(async (f) => { if (!f.length) throw new Error("font did not load"); await document.fonts.ready; return [w, s].map((e) => e.getBoundingClientRect().width); })`,
+-      });
+-      if (exceptionDetails) throw new Error(`Could not load the font for "${word}"`);
+-      const [width, space] = result.value;
+-      const w = Math.ceil(width);
+-      const shot = await send("Page.captureScreenshot", { clip: { x: 0, y: 0, width: w, height: s.height, scale: 1 } });
+-      const png = Buffer.from(shot.data, "base64");
+-      /* Content hash in the name: mail providers cache images hard. */
+-      const file = `${name}-${createHash("sha256").update(png).digest("hex").slice(0, 10)}.png`;
+-      writeFileSync(join("public/email", file), png);
+-      art[`${name}|${word}`] = [file, w, s.height, Math.round(space)];
+-    }
+-  }
+-  writeFileSync(
+-    "src/lib/email/art.generated.ts",
+-    `/* Generated by scripts/email-images.mjs. Do not edit. */\nexport const EMAIL_ART: Record<string, [file: string, width: number, height: number, space: number]> = ${JSON.stringify(art, null, 2)};\n`
+-  );
+-  console.log(`email images: ${readdirSync("public/email").length} PNGs written to public/email/`);
+-} finally {
+-  const gone = new Promise((r) => (exited ? r() : browser.once("exit", r)));
+-  browser.kill();
+-  await gone;
+-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+-}
+diff -ruN a/src/lib/email/art.generated.ts b/src/lib/email/art.generated.ts
+--- a/src/lib/email/art.generated.ts	2026-12-18 23:09:25.859507956 +0000
++++ b/src/lib/email/art.generated.ts	1970-01-01 00:00:00.000000000 +0000
+@@ -1,657 +0,0 @@
+-/* Generated by scripts/email-images.mjs. Do not edit. */
+-export const EMAIL_ART: Record<string, [file: string, width: number, height: number, space: number]> = {
+-  "head|IN": [
+-    "head-9c6847c6f2.png",
+-    48,
+-    30,
+-    8
+-  ],
+-  "head|DESIGN": [
+-    "head-77f863ad0c.png",
+-    181,
+-    30,
+-    8
+-  ],
+-  "head|PRODUCTION": [
+-    "head-6469036359.png",
+-    325,
+-    30,
+-    8
+-  ],
+-  "head|SHIPPED": [
+-    "head-2622bde03d.png",
+-    208,
+-    30,
+-    8
+-  ],
+-  "head|DELIVERED": [
+-    "head-4f4b48d3b2.png",
+-    269,
+-    30,
+-    8
+-  ],
+-  "head|SMALL": [
+-    "head-df9aed4603.png",
+-    157,
+-    30,
+-    8
+-  ],
+-  "head|SHIPPING": [
+-    "head-0f2f643475.png",
+-    225,
+-    30,
+-    8
+-  ],
+-  "head|UPDATE": [
+-    "head-0edff0313a.png",
+-    193,
+-    30,
+-    8
+-  ],
+-  "head|THAT": [
+-    "head-1e87bc1956.png",
+-    125,
+-    30,
+-    8
+-  ],
+-  "head|PAYMENT": [
+-    "head-1e2415990a.png",
+-    227,
+-    30,
+-    8
+-  ],
+-  "head|DIDN'T": [
+-    "head-71f593ca99.png",
+-    158,
+-    30,
+-    8
+-  ],
+-  "head|GO THROUGH": [
+-    "head-39ff0cadd3.png",
+-    325,
+-    30,
+-    8
+-  ],
+-  "head|REFUND": [
+-    "head-b5d1e1bada.png",
+-    204,
+-    30,
+-    8
+-  ],
+-  "head|ON": [
+-    "head-867c2ace24.png",
+-    73,
+-    30,
+-    8
+-  ],
+-  "head|ITS WAY": [
+-    "head-68888a5c4b.png",
+-    184,
+-    30,
+-    8
+-  ],
+-  "head|YOUR": [
+-    "head-6febfae36b.png",
+-    134,
+-    30,
+-    8
+-  ],
+-  "head|DIDN'T LAND": [
+-    "head-42c02ef54b.png",
+-    296,
+-    30,
+-    8
+-  ],
+-  "head|CHECKOUT": [
+-    "head-bcd7032c84.png",
+-    272,
+-    30,
+-    8
+-  ],
+-  "head|TIMED OUT": [
+-    "head-68bf1b386e.png",
+-    263,
+-    30,
+-    8
+-  ],
+-  "head|ORDER": [
+-    "head-7c8a676be4.png",
+-    172,
+-    30,
+-    8
+-  ],
+-  "head|CANCELLED": [
+-    "head-c251f504d4.png",
+-    289,
+-    30,
+-    8
+-  ],
+-  "head|INQUIRY": [
+-    "head-e6e05deba6.png",
+-    194,
+-    30,
+-    8
+-  ],
+-  "head|RECEIVED.": [
+-    "head-81bc655968.png",
+-    251,
+-    30,
+-    8
+-  ],
+-  "head|IT'S": [
+-    "head-0fe08e3764.png",
+-    80,
+-    30,
+-    8
+-  ],
+-  "head|WITH NEMO": [
+-    "head-111c4c95c4.png",
+-    285,
+-    30,
+-    8
+-  ],
+-  "head|NEW": [
+-    "head-ce1ad97d2f.png",
+-    120,
+-    30,
+-    8
+-  ],
+-  "head|PARTNERSHIP": [
+-    "head-ae36ba1d32.png",
+-    335,
+-    30,
+-    8
+-  ],
+-  "head|SUPPORT": [
+-    "head-cf109e9dfa.png",
+-    230,
+-    30,
+-    8
+-  ],
+-  "head|MESSAGE": [
+-    "head-8af6da2e6e.png",
+-    231,
+-    30,
+-    8
+-  ],
+-  "head|PAID ORDER": [
+-    "head-4fcd7a2ea1.png",
+-    289,
+-    30,
+-    8
+-  ],
+-  "head|ONE": [
+-    "head-7817c8f017.png",
+-    104,
+-    30,
+-    8
+-  ],
+-  "head|TAP": [
+-    "head-f8a2d89f6b.png",
+-    91,
+-    30,
+-    8
+-  ],
+-  "head|TO CONFIRM": [
+-    "head-e49ca41530.png",
+-    303,
+-    30,
+-    8
+-  ],
+-  "head|SIGN": [
+-    "head-8497adf27d.png",
+-    114,
+-    30,
+-    8
+-  ],
+-  "head|TO": [
+-    "head-02c5aff50b.png",
+-    66,
+-    30,
+-    8
+-  ],
+-  "head|THE VAULT": [
+-    "head-38497e0a22.png",
+-    252,
+-    30,
+-    8
+-  ],
+-  "head|BACK": [
+-    "head-e366bfb6df.png",
+-    131,
+-    30,
+-    8
+-  ],
+-  "head|YOU'RE": [
+-    "head-dcd0290f8f.png",
+-    173,
+-    30,
+-    8
+-  ],
+-  "head|THE LIST": [
+-    "head-f6ab42dd81.png",
+-    202,
+-    30,
+-    8
+-  ],
+-  "brand|NEMO'S": [
+-    "brand-91de37e6e7.png",
+-    58,
+-    14,
+-    5
+-  ],
+-  "brand|CARD": [
+-    "brand-75fabbbc69.png",
+-    42,
+-    14,
+-    5
+-  ],
+-  "brand|SHOP": [
+-    "brand-bb4e06aa5e.png",
+-    42,
+-    14,
+-    5
+-  ],
+-  "brand|•": [
+-    "brand-8e830d5cfd.png",
+-    6,
+-    14,
+-    5
+-  ],
+-  "brand|TOUCH": [
+-    "brand-45a21138df.png",
+-    53,
+-    14,
+-    5
+-  ],
+-  "brand|GRASS.": [
+-    "brand-3589fa391b.png",
+-    56,
+-    14,
+-    5
+-  ],
+-  "brand|SLABS.": [
+-    "brand-fb3a56ef86.png",
+-    54,
+-    14,
+-    5
+-  ],
+-  "brand|WHAT": [
+-    "brand-0c069372a7.png",
+-    43,
+-    14,
+-    5
+-  ],
+-  "brand|HAPPENS": [
+-    "brand-f9ed7d14eb.png",
+-    70,
+-    14,
+-    5
+-  ],
+-  "brand|NEXT": [
+-    "brand-2da8733fc3.png",
+-    40,
+-    14,
+-    5
+-  ],
+-  "row|SUBTOTAL": [
+-    "row-19facac160.png",
+-    66,
+-    14,
+-    4
+-  ],
+-  "row|SHIPPING": [
+-    "row-bd3a1336c1.png",
+-    62,
+-    14,
+-    4
+-  ],
+-  "row|TAX": [
+-    "row-84f9981f71.png",
+-    25,
+-    14,
+-    4
+-  ],
+-  "row|TOTAL": [
+-    "row-35bae36c23.png",
+-    40,
+-    14,
+-    4
+-  ],
+-  "row|PAID": [
+-    "row-05a50d4f09.png",
+-    30,
+-    14,
+-    4
+-  ],
+-  "row|ORDER": [
+-    "row-1b194a0e86.png",
+-    45,
+-    14,
+-    4
+-  ],
+-  "row|EST.": [
+-    "row-689c4c8ed2.png",
+-    27,
+-    14,
+-    4
+-  ],
+-  "row|SHIP": [
+-    "row-dec573709e.png",
+-    31,
+-    14,
+-    4
+-  ],
+-  "row|BY": [
+-    "row-3dacc3ce49.png",
+-    17,
+-    14,
+-    4
+-  ],
+-  "row|CARRIER": [
+-    "row-1b9edff83f.png",
+-    57,
+-    14,
+-    4
+-  ],
+-  "row|TRACKING": [
+-    "row-4833f4392f.png",
+-    67,
+-    14,
+-    4
+-  ],
+-  "row|NOTE": [
+-    "row-50b8bc3afe.png",
+-    35,
+-    14,
+-    4
+-  ],
+-  "row|INTENDED": [
+-    "row-d291509c02.png",
+-    65,
+-    14,
+-    4
+-  ],
+-  "row|USE": [
+-    "row-26be7aa00e.png",
+-    25,
+-    14,
+-    4
+-  ],
+-  "row|BUDGET": [
+-    "row-6a0b4fcf68.png",
+-    53,
+-    14,
+-    4
+-  ],
+-  "row|CONTACT": [
+-    "row-6842b2dd8b.png",
+-    61,
+-    14,
+-    4
+-  ],
+-  "row|X": [
+-    "row-c60995cd06.png",
+-    9,
+-    14,
+-    4
+-  ],
+-  "row|COLLECTION": [
+-    "row-45d1336720.png",
+-    82,
+-    14,
+-    4
+-  ],
+-  "row|LINK": [
+-    "row-df8ca23362.png",
+-    30,
+-    14,
+-    4
+-  ],
+-  "row|MESSAGE": [
+-    "row-5d3d4b5654.png",
+-    62,
+-    14,
+-    4
+-  ],
+-  "rowAlt|SUBTOTAL": [
+-    "rowAlt-017dc44934.png",
+-    66,
+-    14,
+-    4
+-  ],
+-  "rowAlt|SHIPPING": [
+-    "rowAlt-13241b23c5.png",
+-    62,
+-    14,
+-    4
+-  ],
+-  "rowAlt|TAX": [
+-    "rowAlt-efaee30cac.png",
+-    25,
+-    14,
+-    4
+-  ],
+-  "rowAlt|TOTAL": [
+-    "rowAlt-9dd76e38c9.png",
+-    40,
+-    14,
+-    4
+-  ],
+-  "rowAlt|PAID": [
+-    "rowAlt-66857be672.png",
+-    30,
+-    14,
+-    4
+-  ],
+-  "rowAlt|ORDER": [
+-    "rowAlt-e2ec71fd5f.png",
+-    45,
+-    14,
+-    4
+-  ],
+-  "rowAlt|EST.": [
+-    "rowAlt-c918014500.png",
+-    27,
+-    14,
+-    4
+-  ],
+-  "rowAlt|SHIP": [
+-    "rowAlt-522a20357d.png",
+-    31,
+-    14,
+-    4
+-  ],
+-  "rowAlt|BY": [
+-    "rowAlt-36ea7c1105.png",
+-    17,
+-    14,
+-    4
+-  ],
+-  "rowAlt|CARRIER": [
+-    "rowAlt-e0ad995bab.png",
+-    57,
+-    14,
+-    4
+-  ],
+-  "rowAlt|TRACKING": [
+-    "rowAlt-8ba580afbe.png",
+-    67,
+-    14,
+-    4
+-  ],
+-  "rowAlt|NOTE": [
+-    "rowAlt-f4e49b83c1.png",
+-    35,
+-    14,
+-    4
+-  ],
+-  "rowAlt|INTENDED": [
+-    "rowAlt-dee0d1de2f.png",
+-    65,
+-    14,
+-    4
+-  ],
+-  "rowAlt|USE": [
+-    "rowAlt-99f8f5c42a.png",
+-    25,
+-    14,
+-    4
+-  ],
+-  "rowAlt|BUDGET": [
+-    "rowAlt-69761c914c.png",
+-    53,
+-    14,
+-    4
+-  ],
+-  "rowAlt|CONTACT": [
+-    "rowAlt-5249cd199d.png",
+-    61,
+-    14,
+-    4
+-  ],
+-  "rowAlt|X": [
+-    "rowAlt-9c8a03128d.png",
+-    9,
+-    14,
+-    4
+-  ],
+-  "rowAlt|COLLECTION": [
+-    "rowAlt-6fe0487a8b.png",
+-    82,
+-    14,
+-    4
+-  ],
+-  "rowAlt|LINK": [
+-    "rowAlt-2bbbbbf71f.png",
+-    30,
+-    14,
+-    4
+-  ],
+-  "rowAlt|MESSAGE": [
+-    "rowAlt-60f4b89a87.png",
+-    62,
+-    14,
+-    4
+-  ],
+-  "cta|TRACK": [
+-    "cta-2ebba3fe8d.png",
+-    48,
+-    16,
+-    4
+-  ],
+-  "cta|YOUR SLAB": [
+-    "cta-1f4475e221.png",
+-    79,
+-    16,
+-    4
+-  ],
+-  "cta|OPEN": [
+-    "cta-ef3e71326c.png",
+-    39,
+-    16,
+-    4
+-  ],
+-  "cta|CARRIER": [
+-    "cta-0cf49fc7f0.png",
+-    62,
+-    16,
+-    4
+-  ],
+-  "cta|TRACKING": [
+-    "cta-c58629d534.png",
+-    73,
+-    16,
+-    4
+-  ],
+-  "cta|TRY": [
+-    "cta-009b42225d.png",
+-    28,
+-    16,
+-    4
+-  ],
+-  "cta|AGAIN": [
+-    "cta-856af12da2.png",
+-    45,
+-    16,
+-    4
+-  ],
+-  "cta|PICK": [
+-    "cta-95918b2deb.png",
+-    34,
+-    16,
+-    4
+-  ],
+-  "cta|UP": [
+-    "cta-8bc991b20c.png",
+-    20,
+-    16,
+-    4
+-  ],
+-  "cta|WHERE": [
+-    "cta-7b3dbd41bc.png",
+-    51,
+-    16,
+-    4
+-  ],
+-  "cta|YOU": [
+-    "cta-ebff0ff5d0.png",
+-    30,
+-    16,
+-    4
+-  ],
+-  "cta|LEFT OFF": [
+-    "cta-eff11b4a34.png",
+-    64,
+-    16,
+-    4
+-  ],
+-  "cta|CONFIRM": [
+-    "cta-6c6d311ad9.png",
+-    66,
+-    16,
+-    4
+-  ],
+-  "cta|SUBSCRIPTION": [
+-    "cta-ed3e5ca21f.png",
+-    107,
+-    16,
+-    4
+-  ],
+-  "cta|SIGN": [
+-    "cta-969555fe49.png",
+-    35,
+-    16,
+-    4
+-  ],
+-  "cta|IN": [
+-    "cta-8693237186.png",
+-    16,
+-    16,
+-    4
+-  ],
+-  "cta|SEE": [
+-    "cta-591bc31b3f.png",
+-    27,
+-    16,
+-    4
+-  ],
+-  "cta|IT": [
+-    "cta-03e6f69e53.png",
+-    14,
+-    16,
+-    4
+-  ],
+-  "cta|BEFORE": [
+-    "cta-4e985b2ce3.png",
+-    55,
+-    16,
+-    4
+-  ],
+-  "cta|IT GOES": [
+-    "cta-7d3bc85aa5.png",
+-    57,
+-    16,
+-    4
+-  ]
+-};
+diff -ruN a/src/lib/email/templates.ts b/src/lib/email/templates.ts
+--- a/src/lib/email/templates.ts	2026-12-18 23:09:25.859704241 +0000
++++ b/src/lib/email/templates.ts	2026-12-18 23:09:25.888262975 +0000
+@@ -1,11 +1,16 @@
+-import { EMAIL_ART } from "@/lib/email/art.generated";
+ import { appUrl } from "@/lib/env";
+ import { formatCents } from "@/lib/pricing/catalog";
+ 
+ /**
+  * Transactional email templates — inline-styled HTML (email clients strip <style>) plus a plain
+- * text alternative. Visual language mirrors the site: near-black surfaces, cream copy, orange mono
++ * text alternative. Visual language mirrors the site: near-black surfaces, cream copy, orange
+  * labels, sharp corners.
++ *
++ * There are no images: headings, labels, row names and buttons are all live text.
++ *   • Clients that support web fonts (Apple Mail, iOS Mail, Thunderbird…) load the site's own font
++ *     files through fontFaces() and show Syne / Manrope / Mona Sans exactly as the site does.
++ *   • Gmail and Outlook ignore @font-face, so every `font-family` below is a stack that continues
++ *     into the closest fonts those clients actually have (see F).
+  */
+ 
+ export interface EmailMessage {
+@@ -24,19 +29,47 @@
+   dim: "rgba(245,243,239,0.6)",
+   faint: "rgba(245,243,239,0.4)",
+   orange: "#FF4D00",
++  /**
++   * `faint` pre-mixed over the two row surfaces. Row names used to be images that carried their own
++   * colour; as live text they need a colour Outlook for Windows understands (it drops `rgba()`).
++   */
++  rowLabel: "#6C6B6A",
++  rowLabelAlt: "#72716F",
+ };
+ 
+ /**
+- * Brand type in email, in two layers. Clients that support web fonts (Apple Mail, iOS Mail) load the
+- * site's own files through fontFaces(). Gmail ignores @font-face, so headings, buttons and labels are
+- * also rendered to images (art()). Body copy stays live text.
++ * Font stacks. The first family is the site's own face (what Apple Mail & co. load); the rest are
++ * what Gmail and Outlook fall back to, chosen to sit as close to it as stock fonts allow:
++ *   • Manrope (body, buttons): a clean geometric sans. 'Avenir Next' on Apple devices is the nearest
++ *     shape; elsewhere Arial, which is also the metric match the site itself uses for its own
++ *     `Manrope Fallback` (globals.css), so line breaks land where they do on the site.
++ *   • Mona Sans (labels, small print): a grotesque in the Helvetica/Arial mould, and again Arial is
++ *     the site's own `Mona Sans Fallback`.
++ *   • Syne 800 (headings): very wide and very heavy. 'Arial Black' is the closest wide, heavy stock
++ *     face on Windows and macOS; 'Avenir Next' (Heavy at weight 800) covers iOS; Android resolves
++ *     `sans-serif` at weight 800 to Roboto Black.
+  */
+ const F = {
+-  body: "'Manrope',Arial,sans-serif",
+-  label: "'Mona Sans',Arial,sans-serif",
+-  head: "'Syne','Manrope',Arial,sans-serif",
++  body: "'Manrope','Avenir Next','Helvetica Neue',Arial,sans-serif",
++  label: "'Mona Sans','Helvetica Neue',Helvetica,Arial,sans-serif",
++  head: "'Syne','Arial Black','Avenir Next','Helvetica Neue',Arial,sans-serif",
+ };
+ 
++/**
++ * Font declarations in longhand. Outlook for Windows parses only part of the `font:` shorthand (it can
++ * lose the family or the line-height), which would silently discard the fallback stack.
++ */
++const ft = (role: keyof typeof F, weight: number, size: number, lineHeight: string) =>
++  `font-family:${F[role]};font-weight:${weight};font-size:${size}px;line-height:${lineHeight}`;
++
++/**
++ * Outlook for Windows (Word engine) ignores @font-face and can drop to Times New Roman when a web
++ * font heads the stack. This conditional block, which every other client reads as a comment, pins it
++ * to the closest fonts it has. 'Arial Black' is already a black weight, so bold is switched off for
++ * it (Word would otherwise smear a synthetic bold on top).
++ */
++const MSO_FONTS = `<!--[if mso]><style>body,table,td,p,div,a,span,strong,h1{font-family:Arial,sans-serif !important}h1{font-family:'Arial Black',Arial,sans-serif !important;font-weight:normal !important}</style><![endif]-->`;
++
+ const esc = (s: unknown) =>
+   String(s ?? "")
+     .replace(/&/g, "&amp;")
+@@ -51,56 +84,45 @@
+   return d.toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
+ }
+ 
+-/** The same files the site serves from /fonts/, referenced by absolute URL. */
++/**
++ * The same files the site serves from /fonts/, referenced by absolute URL, with the site's own
++ * weight ranges and unicode-ranges (see globals.css) so glyph coverage matches the site.
++ */
+ function fontFaces(): string {
+   const face = (family: string, weight: string, file: string, range = "") =>
+-    `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;src:url('${appUrl()}/fonts/${file}') format('woff2');${range}}`;
++    `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url('${appUrl()}/fonts/${file}') format('woff2');${range}}`;
+   return [
+-    face("Manrope", "200 800", "manrope/manrope-latin-wght-normal.woff2", "unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2122;"),
+-    face("Manrope", "200 800", "manrope/manrope-latin-ext-wght-normal.woff2", "unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB;"),
+-    face("Manrope", "200 800", "manrope/manrope-vietnamese-wght-normal.woff2", "unicode-range:U+0102-0103,U+01A0-01B0,U+1EA0-1EF9;"),
++    face("Manrope", "200 800", "manrope/manrope-latin-wght-normal.woff2", "unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;"),
++    face("Manrope", "200 800", "manrope/manrope-latin-ext-wght-normal.woff2", "unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;"),
++    face("Manrope", "200 800", "manrope/manrope-vietnamese-wght-normal.woff2", "unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB;"),
+     face("Mona Sans", "200 900", "mona-sans/mona-sans-latin-wght-normal.woff2"),
+     face("Syne", "400 800", "syne/syne-latin-wght-normal.woff2"),
+   ].join("");
+ }
+ 
+-/** Same splitting as scripts/email-images.mjs: one image per word, so lines wrap like real text. */
+-function chunks(style: string, text: string): string[] {
+-  const words = text.split(" ");
+-  const tail = words.slice(-2).join(" ");
+-  if ((style === "head" || style === "cta") && words.length > 2 && tail.length <= 12) words.splice(-2, 2, tail);
+-  return words;
+-}
+-
+-/** Brand-font images for `text`, or escaped live text if any word has not been generated. */
+-function art(style: "head" | "brand" | "row" | "rowAlt" | "cta", text: string): string {
+-  const words = chunks(style, text);
+-  const found = words.map((w) => EMAIL_ART[`${style}|${w.toUpperCase()}`]);
+-  if (found.some((f) => !f)) return esc(text);
+-  const imgs = found.map(([file, width, height, space], i) => {
+-    const gap = i < words.length - 1 ? space : 0;
+-    // The text styles only show through the alt text, when a client blocks images.
+-    return `<img src="${appUrl()}/email/${file}" width="${width}" height="${height}" alt="${esc(words[i])} " style="display:inline-block;vertical-align:top;border:0;max-width:100%;height:auto;margin:0 ${gap}px 0 0;font-size:${style === "head" ? 20 : 10}px;line-height:${height}px;text-transform:uppercase">`;
+-  });
+-  // Rows are right-aligned in the value column only; labels and headings stay left.
+-  return `<span style="display:block;line-height:0;text-align:left">${imgs.join("")}</span>`;
++/**
++ * A button that holds its shape in Outlook for Windows, which ignores padding and background on an
++ * inline <a>: the colour sits on a table cell (`bgcolor`, with `mso-padding-alt` for Outlook), while
++ * every other client uses the <a>'s own padding so the whole button is the tap target.
++ */
++function button(label: string, href: string, o: { top: number; bottom: number; padX: number; lineHeight: number }): string {
++  const pad = `16px ${o.padX}px`;
++  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:${o.top}px 0 ${o.bottom}px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.orange}" style="background:${C.orange};mso-padding-alt:${pad}"><a href="${esc(href)}" style="display:inline-block;padding:${pad};${ft("body", 600, 12, `${o.lineHeight}px`)};letter-spacing:0.14em;text-transform:uppercase;text-decoration:none;color:#FFFFFF"><span style="color:#FFFFFF">${esc(label)}</span></a></td></tr></table></td></tr></table>`;
+ }
+ 
+ function layout(opts: { heading: string; intro: string; body: string; cta?: { label: string; href: string }; footnote?: string }): string {
+-  const cta = opts.cta
+-    ? `<a href="${esc(opts.cta.href)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 20px;margin:28px 0 8px">${art("cta", opts.cta.label)}</a>`
+-    : "";
+-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fontFaces()}</style></head><body style="margin:0;background:${C.bg};padding:32px 16px;font-family:${F.body};color:${C.text}">
++  const cta = opts.cta ? button(opts.cta.label, opts.cta.href, { top: 28, bottom: 8, padX: 20, lineHeight: 16 }) : "";
++  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fontFaces()}</style>${MSO_FONTS}</head><body style="margin:0;background:${C.bg};padding:32px 16px;font-family:${F.body};color:${C.text}">
+   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:${C.surface};border:1px solid ${C.border}">
+-    <tr><td style="padding:20px 28px;border-bottom:1px solid ${C.border};font:500 10px/1 ${F.label};letter-spacing:0.3em;color:${C.orange}">${art("brand", "NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.")}</td></tr>
++    <tr><td style="padding:20px 28px;border-bottom:1px solid ${C.border};${ft("label", 500, 10, "14px")};letter-spacing:0.3em;text-transform:uppercase;color:${C.orange}">NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.</td></tr>
+     <tr><td style="padding:32px 28px 8px">
+-      <h1 style="margin:0 0 16px;font:800 28px/1 ${F.head};letter-spacing:-0.02em;text-transform:uppercase">${art("head", opts.heading)}</h1>
+-      <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:${C.text}">${opts.intro}</p>
++      <h1 style="margin:0 0 16px;${ft("head", 800, 28, "30px")};letter-spacing:-0.02em;text-transform:uppercase;color:${C.text};word-break:break-word;overflow-wrap:break-word">${esc(opts.heading)}</h1>
++      <p style="margin:0 0 12px;font-family:${F.body};font-size:15px;line-height:1.6;color:${C.text}">${opts.intro}</p>
+       ${opts.body}
+       ${cta}
+     </td></tr>
+-    ${opts.footnote ? `<tr><td style="padding:8px 28px 28px;font:400 11px/1.6 ${F.label};color:${C.faint}">${opts.footnote}</td></tr>` : ""}
+-    <tr><td style="padding:20px 28px;border-top:1px solid ${C.border};font:400 11px/1.6 ${F.label};color:${C.faint}">You&apos;re receiving this because of an order or request on nemoscardshop.us. Questions? Reply to this email and a human answers.</td></tr>
++    ${opts.footnote ? `<tr><td style="padding:8px 28px 28px;${ft("label", 400, 11, "1.6")};color:${C.faint}">${opts.footnote}</td></tr>` : ""}
++    <tr><td style="padding:20px 28px;border-top:1px solid ${C.border};${ft("label", 400, 11, "1.6")};color:${C.faint}">You&apos;re receiving this because of an order or request on nemoscardshop.us. Questions? Reply to this email and a human answers.</td></tr>
+   </table></body></html>`;
+ }
+ 
+@@ -108,12 +130,12 @@
+   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border:1px solid ${C.border}">${rows
+     .map(
+       ([k, v], i) =>
+-        `<tr style="${i % 2 ? `background:${C.surface2}` : ""}"><td style="padding:12px 14px;font:500 10px/1.4 ${F.label};letter-spacing:0.16em;text-transform:uppercase;color:${C.faint};width:44%">${art(i % 2 ? "rowAlt" : "row", k)}</td><td style="padding:12px 14px;font-size:14px;text-align:right">${v}</td></tr>`
++        `<tr style="${i % 2 ? `background:${C.surface2}` : ""}"><td style="padding:12px 14px;${ft("label", 500, 10, "14px")};letter-spacing:0.16em;text-transform:uppercase;color:${i % 2 ? C.rowLabelAlt : C.rowLabel};width:44%">${esc(k)}</td><td style="padding:12px 14px;font-family:${F.body};font-size:14px;text-align:right">${v}</td></tr>`
+     )
+     .join("")}</table>`;
+ }
+ 
+-const label = (text: string) => `<div style="font:500 10px/1 ${F.label};letter-spacing:0.3em;color:${C.orange};text-transform:uppercase;margin:24px 0 8px">${art("brand", text)}</div>`;
++const label = (text: string) => `<div style="${ft("label", 500, 10, "14px")};letter-spacing:0.3em;color:${C.orange};text-transform:uppercase;margin:24px 0 8px">${esc(text)}</div>`;
+ 
+ /* ── Orders ─────────────────────────────────────────────────────────────────── */
+ 
+@@ -144,7 +166,7 @@
+   const itemRows = o.items
+     .map(
+       (i) =>
+-        `<tr><td style="padding:10px 14px;border-bottom:1px solid ${C.border}"><div style="font-size:14px;font-weight:600">${esc(i.title)}</div><div style="font:400 11px/1.5 ${F.label};color:${C.dim}">${esc(i.detail)} • ×${i.quantity}</div></td><td style="padding:10px 14px;border-bottom:1px solid ${C.border};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${esc(formatCents(i.amountCents, { withCents: true }))}</td></tr>`
++        `<tr><td style="padding:10px 14px;border-bottom:1px solid ${C.border}"><div style="font-family:${F.body};font-size:14px;font-weight:600">${esc(i.title)}</div><div style="${ft("label", 400, 11, "1.5")};color:${C.dim}">${esc(i.detail)} • ×${i.quantity}</div></td><td style="padding:10px 14px;border-bottom:1px solid ${C.border};font-family:${F.body};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${esc(formatCents(i.amountCents, { withCents: true }))}</td></tr>`
+     )
+     .join("");
+   const body = `
+@@ -156,7 +178,7 @@
+       ["Total paid", `<strong>${esc(formatCents(o.totalCents, { withCents: true }))}</strong>`],
+     ])}
+     ${label("What happens next")}
+-    <p style="margin:0;font-size:14px;line-height:1.6;color:${C.dim}">Your artwork is tucked safely in the vault and queued for design. Slabs ship ${o.productionDaysMin}–${o.productionDaysMax} days after production starts${o.estimatedShipBy ? ` (right now we’re aiming for <strong style="color:${C.text}">${esc(formatDate(o.estimatedShipBy, { weekday: "short", month: "short", day: "numeric" }))}</strong>)` : ""}. We email you at every stage, and the tracking page below always shows exactly where things stand.</p>`;
++    <p style="margin:0;font-family:${F.body};font-size:14px;line-height:1.6;color:${C.dim}">Your artwork is tucked safely in the vault and queued for design. Slabs ship ${o.productionDaysMin}–${o.productionDaysMax} days after production starts${o.estimatedShipBy ? ` (right now we’re aiming for <strong style="color:${C.text}">${esc(formatDate(o.estimatedShipBy, { weekday: "short", month: "short", day: "numeric" }))}</strong>)` : ""}. We email you at every stage, and the tracking page below always shows exactly where things stand.</p>`;
+   return {
+     subject: `Order ${o.orderNumber} confirmed: we're on it`,
+     html: layout({
+@@ -376,7 +398,7 @@
+     html: layout({
+       heading: "Inquiry received. It's with Nemo",
+       intro: `Thanks for thinking of us for <strong>${esc(o.projectName)}</strong>. Nemo reads every partnership note himself and replies within <strong>${o.responseHours} hours</strong>, usually a lot sooner.`,
+-      body: `<p style="margin:0;font-size:14px;line-height:1.6;color:${C.dim}">Got reference images, a deck or a contract address? Just hit reply. It lands in the same thread and we&apos;ll take it from there.</p>`,
++      body: `<p style="margin:0;font-family:${F.body};font-size:14px;line-height:1.6;color:${C.dim}">Got reference images, a deck or a contract address? Just hit reply. It lands in the same thread and we&apos;ll take it from there.</p>`,
+       footnote: `No auto-quotes, no drip sequences. One human, one reply. Promise.`,
+     }),
+     text: `NEMO'S CARD SHOP: INQUIRY RECEIVED\n\nThanks for "${o.projectName}". Nemo replies within ${o.responseHours} hours.\n${o.supportEmail}`,
+@@ -398,7 +420,7 @@
+         ["Collection link", i.collectionLink ? `<a href="${esc(i.collectionLink)}" style="color:${C.orange}">open</a>` : "—"],
+         ["Message", i.message ? esc(i.message).slice(0, 600) : "—"],
+       ])}
+-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:8px 0">Open in admin</a>`,
++      ${button("Open in admin", o.adminUrl, { top: 8, bottom: 8, padX: 28, lineHeight: 12 })}`,
+     }),
+     text: [
+       `NEW PARTNERSHIP INQUIRY`,
+@@ -429,8 +451,8 @@
+     html: layout({
+       heading: "New support message",
+       intro: `<strong>${esc(o.name)}</strong> &lt;<a href="mailto:${esc(o.email)}" style="color:${C.text}">${esc(o.email)}</a>&gt;${o.orderNumber ? ` • order <span style="font-family:${F.label}">${esc(o.orderNumber)}</span>` : ""}`,
+-      body: `<p style="margin:0;padding:16px;background:${C.surface2};border:1px solid ${C.border};font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(o.message)}</p>
+-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:8px 0">Open in admin</a>`,
++      body: `<p style="margin:0;padding:16px;background:${C.surface2};border:1px solid ${C.border};font-family:${F.body};font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(o.message)}</p>
++      ${button("Open in admin", o.adminUrl, { top: 8, bottom: 8, padX: 28, lineHeight: 12 })}`,
+     }),
+     text: `NEW SUPPORT MESSAGE\n\nFrom: ${o.name} <${o.email}>${o.orderNumber ? `\nOrder: ${o.orderNumber}` : ""}\n\n${o.message}\n\nAdmin: ${o.adminUrl}`,
+   };
+@@ -442,8 +464,8 @@
+     html: layout({
+       heading: "New paid order",
+       intro: `<strong style="font-family:${F.label};letter-spacing:0.08em">${esc(o.orderNumber)}</strong> • ${esc(o.customerName)} • <a href="mailto:${esc(o.email)}" style="color:${C.text}">${esc(o.email)}</a>`,
+-      body: `${o.items.map((i) => `<div style="padding:10px 0;border-bottom:1px solid ${C.border}"><div style="font-size:14px;font-weight:600">${esc(i.title)}</div><div style="font:400 11px/1.5 ${F.label};color:${C.dim}">${esc(i.detail)} • ×${i.quantity} • ${esc(formatCents(i.amountCents, { withCents: true }))}</div></div>`).join("")}
+-      <a href="${esc(o.adminUrl)}" style="display:inline-block;background:${C.orange};color:#fff;text-decoration:none;font:600 12px/1 ${F.body};letter-spacing:0.14em;text-transform:uppercase;padding:16px 28px;margin:20px 0 8px">Open order</a>`,
++      body: `${o.items.map((i) => `<div style="padding:10px 0;border-bottom:1px solid ${C.border}"><div style="font-family:${F.body};font-size:14px;font-weight:600">${esc(i.title)}</div><div style="${ft("label", 400, 11, "1.5")};color:${C.dim}">${esc(i.detail)} • ×${i.quantity} • ${esc(formatCents(i.amountCents, { withCents: true }))}</div></div>`).join("")}
++      ${button("Open order", o.adminUrl, { top: 20, bottom: 8, padX: 28, lineHeight: 12 })}`,
+     }),
+     text: `NEW PAID ORDER\n\n${o.orderNumber} — ${o.customerName} <${o.email}> — ${formatCents(o.totalCents, { withCents: true })}\n${o.items.map((i) => `• ${i.title} (${i.detail}) ×${i.quantity}`).join("\n")}\n\nAdmin: ${o.adminUrl}`,
+   };
+@@ -481,7 +503,7 @@
+     html: layout({
+       heading: "Sign in to the vault",
+       intro: `This link signs you into the admin as <strong>${esc(o.email)}</strong>. It works exactly once and expires in <strong>${o.ttlMinutes} minutes</strong>.`,
+-      body: `<p style="margin:0;font:400 11px/1.6 ${F.label};color:${C.faint};word-break:break-all">${esc(o.url)}</p>`,
++      body: `<p style="margin:0;${ft("label", 400, 11, "1.6")};color:${C.faint};word-break:break-all">${esc(o.url)}</p>`,
+       cta: { label: "Sign in", href: o.url },
+       footnote: `Didn’t request this? Ignore it; the link dies on its own.`,
+     }),
+@@ -517,7 +539,7 @@
+   const html = layout({
+     heading: "It's back",
+     intro: `<strong>${esc(itemTitle)}</strong> is back in stock: limited units, first come.`,
+-    body: `<p style="margin:0;color:${C.faint};font-size:13px;line-height:1.6">You asked to be told when this returned. We won't email you about it again unless you ask. Questions go to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a>.</p>`,
++    body: `<p style="margin:0;color:${C.faint};font-family:${F.body};font-size:13px;line-height:1.6">You asked to be told when this returned. We won't email you about it again unless you ask. Questions go to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a>.</p>`,
+     cta: { label: "See it before it goes", href: itemUrl },
+     footnote: `Don’t want these updates? <a href="${esc(unsubscribeUrl)}" style="color:${C.orange}">Stop restock emails for this piece</a>.`,
+   });
+@@ -544,7 +566,7 @@
+   const html = layout({
+     heading: "You're on the list",
+     intro: `We'll let you know the moment <strong>${esc(itemTitle)}</strong> is back in stock.`,
+-    body: `<p style="margin:0;color:${C.faint};font-size:13px;line-height:1.6">No other mail from this unless you ask for it. Not you? Write to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a> and we'll remove ${esc(email)}.</p>`,
++    body: `<p style="margin:0;color:${C.faint};font-family:${F.body};font-size:13px;line-height:1.6">No other mail from this unless you ask for it. Not you? Write to <a href="mailto:${esc(supportEmail)}" style="color:${C.orange}">${esc(supportEmail)}</a> and we'll remove ${esc(email)}.</p>`,
+     footnote: `Changed your mind? <a href="${esc(unsubscribeUrl)}" style="color:${C.orange}">Take this address off the list</a>.`,
+   });
+ 
+diff -ruN a/tests/email-templates.test.ts b/tests/email-templates.test.ts
+--- a/tests/email-templates.test.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/tests/email-templates.test.ts	2026-12-18 23:09:25.895812632 +0000
+@@ -0,0 +1,317 @@
++import { describe, expect, it, vi } from "vitest";
++
++/**
++ * Email template contract.
++ *
++ * Mail has no staging environment: a template that renders wrong goes straight to a customer's
++ * inbox, and the people who would notice (Gmail and Outlook users) are not the people testing. These
++ * tests render every template with realistic input and pin what must never regress:
++ *
++ *   • no images at all: brand type is live text, so nothing depends on a hosted PNG;
++ *   • the site's real fonts are declared for clients that support web fonts (Apple Mail…);
++ *   • every font-family is a stack with a stock fallback, for clients that do not (Gmail, Outlook);
++ *   • every link, subject, plain-text part and header the flow depends on survives rendering, in
++ *     particular the `{{secret}}` placeholder that `renderOutboxMessage` swaps for a live token.
++ */
++
++vi.hoisted(() => {
++  process.env.NEXT_PUBLIC_APP_URL = "https://shop.test";
++});
++
++import {
++  backInStock,
++  checkoutExpiredEmail,
++  contactNotification,
++  magicLinkEmail,
++  newOrderNotification,
++  newsletterConfirmation,
++  orderCancelledEmail,
++  orderConfirmation,
++  orderDeliveredEmail,
++  orderShippedEmail,
++  orderStageEmail,
++  partnershipAcknowledgement,
++  partnershipNotification,
++  paymentFailedEmail,
++  paymentFailedNotice,
++  refundEmail,
++  refundFailedEmail,
++  shippingExceptionEmail,
++  waitlistConfirmation,
++  type EmailMessage,
++  type OrderEmailContext,
++} from "@/lib/email/templates";
++import { SECRET_PLACEHOLDER } from "@/lib/crypto/secretBox";
++
++const order: OrderEmailContext = {
++  orderNumber: "NMO-ABC123",
++  customerName: "Ada Lovelace",
++  email: "ada@example.com",
++  items: [{ title: "Bored Ape #1", detail: "Holo • Premium slab", quantity: 2, amountCents: 5000 }],
++  subtotalCents: 5000,
++  shippingCents: 0,
++  taxCents: 412,
++  totalCents: 5412,
++  trackUrl: "https://shop.test/track/NMO-ABC123?k=tok",
++  estimatedShipBy: "2026-12-30T00:00:00Z",
++  productionDaysMin: 7,
++  productionDaysMax: 10,
++  supportEmail: "support@shop.test",
++};
++const waitlistArgs = {
++  itemTitle: "Genesis Slab",
++  supportEmail: order.supportEmail,
++  unsubscribeUrl: `https://shop.test/unsubscribe/waitlist?token=${SECRET_PLACEHOLDER}`,
++  oneClickUrl: `https://shop.test/api/inventory/waitlist/unsubscribe?token=${SECRET_PLACEHOLDER}`,
++};
++
++/** Every template, with the heading it must show and whether it carries the sealed-secret placeholder. */
++const TEMPLATES: { name: string; build: () => EmailMessage; heading: string; secret?: boolean; cta?: string }[] = [
++  { name: "orderConfirmation", build: () => orderConfirmation(order), heading: "You're in. Order received", cta: "Track your slab" },
++  { name: "orderStage(in_design)", build: () => orderStageEmail(order, "in_design"), heading: "In design", cta: "Track your slab" },
++  { name: "orderStage(in_production)", build: () => orderStageEmail(order, "in_production"), heading: "In production", cta: "Track your slab" },
++  {
++    name: "orderShipped",
++    build: () => orderShippedEmail({ ...order, carrier: "UPS", trackingNumber: "1Z999", trackingUrl: "https://carrier.test/t?a=1&b=2" }),
++    heading: "Shipped",
++    cta: "Open carrier tracking",
++  },
++  {
++    name: "orderShipped (no tracking yet)",
++    build: () => orderShippedEmail({ ...order, carrier: null, trackingNumber: null, trackingUrl: null }),
++    heading: "Shipped",
++    cta: "Track your slab",
++  },
++  { name: "orderDelivered", build: () => orderDeliveredEmail(order), heading: "Delivered", cta: "Track your slab" },
++  {
++    name: "shippingException",
++    build: () => shippingExceptionEmail({ ...order, detail: "Address <unreadable> & \"damaged\"", trackingUrl: null }),
++    heading: "Small shipping update",
++    cta: "Track your slab",
++  },
++  { name: "paymentFailed", build: () => paymentFailedEmail(order), heading: "That payment didn't go through" },
++  { name: "refund", build: () => refundEmail({ ...order, amountCents: 1234 }), heading: "Refund on its way" },
++  { name: "refundFailed", build: () => refundFailedEmail({ ...order, amountCents: 1234, reason: "charge_disputed" }), heading: "Your refund didn't land" },
++  {
++    name: "paymentFailedNotice",
++    build: () => paymentFailedNotice({ reason: "card_declined", retryUrl: "https://shop.test/#forge", supportEmail: order.supportEmail }),
++    heading: "That payment didn't go through",
++    cta: "Try again",
++  },
++  {
++    name: "checkoutExpired",
++    build: () => checkoutExpiredEmail({ retryUrl: "https://shop.test/#forge", supportEmail: order.supportEmail }),
++    heading: "Your checkout timed out",
++    cta: "Pick up where you left off",
++  },
++  { name: "orderCancelled", build: () => orderCancelledEmail({ ...order, reason: "Customer asked" }), heading: "Order cancelled" },
++  {
++    name: "partnershipAcknowledgement",
++    build: () => partnershipAcknowledgement({ projectName: "Cool <Project>", responseHours: 48, supportEmail: order.supportEmail }),
++    heading: "Inquiry received. It's with Nemo",
++  },
++  {
++    name: "partnershipNotification",
++    build: () =>
++      partnershipNotification({
++        inquiry: {
++          id: "1",
++          projectName: "Cool Project",
++          collectionSize: "10k",
++          intendedUse: "merch",
++          budgetRange: "$5k",
++          timeline: "Q1",
++          collectionLink: "https://collection.test/c?a=1&b=2",
++          email: "p@collection.test",
++          xHandle: "@cool",
++          message: "hello\nworld",
++        },
++        adminUrl: "https://shop.test/admin/partnerships",
++      }),
++    heading: "New partnership inquiry",
++    cta: "Open in admin",
++  },
++  {
++    name: "contactNotification",
++    build: () => contactNotification({ name: "Bob", email: "bob@example.com", orderNumber: "NMO-1", subject: "Hi", message: "Where is it?", adminUrl: "https://shop.test/admin/messages" }),
++    heading: "New support message",
++    cta: "Open in admin",
++  },
++  {
++    name: "newOrderNotification",
++    build: () => newOrderNotification({ orderNumber: "NMO-1", customerName: "Bob", email: "bob@example.com", totalCents: 5412, items: order.items, adminUrl: "https://shop.test/admin/orders/1" }),
++    heading: "New paid order",
++    cta: "Open order",
++  },
++  {
++    name: "newsletterConfirmation",
++    build: () =>
++      newsletterConfirmation({
++        confirmUrl: "https://shop.test/newsletter/confirm?t=1",
++        unsubscribeUrl: `https://shop.test/unsubscribe?token=${SECRET_PLACEHOLDER}`,
++        oneClickUrl: `https://shop.test/api/newsletter/unsubscribe?token=${SECRET_PLACEHOLDER}`,
++      }),
++    heading: "One tap to confirm",
++    secret: true,
++    cta: "Confirm subscription",
++  },
++  {
++    name: "magicLink",
++    build: () => magicLinkEmail({ url: SECRET_PLACEHOLDER, email: "admin@shop.test", ttlMinutes: 15 }),
++    heading: "Sign in to the vault",
++    secret: true,
++    cta: "Sign in",
++  },
++  {
++    name: "backInStock",
++    build: () => backInStock({ ...waitlistArgs, itemUrl: "https://shop.test/shop" }),
++    heading: "It's back",
++    secret: true,
++    cta: "See it before it goes",
++  },
++  { name: "waitlistConfirmation", build: () => waitlistConfirmation({ ...waitlistArgs, email: "w@example.com" }), heading: "You're on the list", secret: true },
++];
++
++const decode = (t: string) => t.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
++const stripTags = (html: string) => decode(html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
++const familyDeclarations = (html: string) =>
++  [...html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<!--[\s\S]*?-->/g, "").matchAll(/font-family:([^;"]+)/g)].map((m) => m[1]);
++
++describe("email templates: no images", () => {
++  for (const t of TEMPLATES) {
++    it(`${t.name} contains no <img> and no hosted email art`, () => {
++      const { html } = t.build();
++      expect(html).not.toMatch(/<img\b/i);
++      expect(html).not.toMatch(/\/email\/[\w-]+\.png/);
++      expect(html).not.toMatch(/url\(\s*['"]?[^)'"]*\.(png|jpe?g|gif|webp|svg)/i);
++    });
++  }
++});
++
++describe("email templates: brand text is live text", () => {
++  for (const t of TEMPLATES) {
++    it(`${t.name} shows its heading, brand line and button as real text`, () => {
++      const { html } = t.build();
++      const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html);
++      expect(h1).not.toBeNull();
++      expect(decode(h1![1])).toBe(t.heading);
++      // Uppercase comes from CSS, so the text stays readable by screen readers and previews.
++      expect(html).toMatch(/<h1[^>]*text-transform:uppercase/);
++      const visible = stripTags(html);
++      expect(visible).toContain("NEMO'S CARD SHOP • TOUCH GRASS. TOUCH SLABS.");
++      if (t.cta) {
++        const link = new RegExp(`<a href="[^"]+"[^>]*>\\s*<span[^>]*>${t.cta.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>\\s*</a>`);
++        expect(html).toMatch(link);
++      }
++    });
++  }
++
++  it("keeps the row names (Subtotal, Total paid…) as text", () => {
++    const visible = stripTags(orderConfirmation(order).html);
++    for (const name of ["Subtotal", "Shipping", "Tax", "Total paid", "What happens next"]) expect(visible).toContain(name);
++  });
++});
++
++describe("email templates: fonts", () => {
++  it("declares the site's own font files, with the site's weights, for clients that load web fonts", () => {
++    const { html } = orderConfirmation(order);
++    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1];
++    for (const file of [
++      "manrope/manrope-latin-wght-normal.woff2",
++      "manrope/manrope-latin-ext-wght-normal.woff2",
++      "manrope/manrope-vietnamese-wght-normal.woff2",
++      "mona-sans/mona-sans-latin-wght-normal.woff2",
++      "syne/syne-latin-wght-normal.woff2",
++    ]) {
++      expect(style).toContain(`url('https://shop.test/fonts/${file}') format('woff2')`);
++    }
++    expect(style).toContain("font-family:'Syne';font-style:normal;font-weight:400 800");
++    expect(style).toContain("font-family:'Mona Sans';font-style:normal;font-weight:200 900");
++    expect(style.match(/font-family:'Manrope'/g)).toHaveLength(3);
++  });
++
++  for (const t of TEMPLATES) {
++    it(`${t.name}: every font-family is a brand stack that ends in stock fonts`, () => {
++      const families = familyDeclarations(t.build().html);
++      expect(families.length).toBeGreaterThan(5);
++      for (const f of families) {
++        expect(f).toMatch(/^'(Manrope|Mona Sans|Syne)',/);
++        expect(f).toMatch(/Arial/);
++        expect(f).toMatch(/sans-serif$/);
++      }
++    });
++  }
++
++  it("sets the heading in Syne with a wide, heavy fallback", () => {
++    const h1 = /<h1[^>]*>/.exec(orderConfirmation(order).html)![0];
++    expect(h1).toContain("font-family:'Syne','Arial Black'");
++    expect(h1).toContain("font-weight:800");
++  });
++
++  it("uses longhand font properties only (Outlook for Windows mishandles the font: shorthand)", () => {
++    for (const t of TEMPLATES) expect(t.build().html.replace(/<style[\s\S]*?<\/style>/g, "")).not.toMatch(/[\s;"]font:\s*[\d"']/);
++  });
++
++  it("pins Outlook for Windows to stock fonts through an mso-only block", () => {
++    const { html } = magicLinkEmail({ url: SECRET_PLACEHOLDER, email: "a@b.test", ttlMinutes: 15 });
++    expect(html).toMatch(/<!--\[if mso\]><style>[\s\S]*font-family:Arial,sans-serif !important[\s\S]*<\/style><!\[endif\]-->/);
++    expect(html).toContain("'Arial Black'");
++  });
++});
++
++describe("email templates: the flow still gets everything it needs", () => {
++  for (const t of TEMPLATES) {
++    it(`${t.name} has a subject, a plain-text part and balanced markup`, () => {
++      const m = t.build();
++      expect(m.subject.length).toBeGreaterThan(5);
++      expect(m.text.length).toBeGreaterThan(20);
++      expect(m.html.startsWith("<!doctype html>")).toBe(true);
++      for (const tag of ["table", "tr", "td", "a", "p", "div", "h1", "strong", "span"]) {
++        const open = (m.html.match(new RegExp(`<${tag}[\\s>]`, "g")) ?? []).length;
++        const close = (m.html.match(new RegExp(`</${tag}>`, "g")) ?? []).length;
++        expect(open).toBe(close);
++      }
++    });
++  }
++
++  for (const t of TEMPLATES.filter((x) => x.secret)) {
++    it(`${t.name} keeps the sealed-secret placeholder in html, text and headers`, () => {
++      const m = t.build();
++      // enqueueEmail refuses a secret without the placeholder, and renderOutboxMessage swaps it at delivery.
++      expect(m.html).toContain(SECRET_PLACEHOLDER);
++      expect(`${m.text}${JSON.stringify(m.headers ?? {})}`).toContain(SECRET_PLACEHOLDER);
++    });
++  }
++
++  it("keeps the magic-link URL in the button and the fallback paragraph", () => {
++    const { html } = magicLinkEmail({ url: SECRET_PLACEHOLDER, email: "a@b.test", ttlMinutes: 15 });
++    expect(html.split(SECRET_PLACEHOLDER)).toHaveLength(3);
++    expect(html).toContain(`<a href="${SECRET_PLACEHOLDER}"`);
++  });
++
++  it("keeps one-click unsubscribe headers on the list emails", () => {
++    for (const msg of [
++      newsletterConfirmation({ confirmUrl: "https://shop.test/c", unsubscribeUrl: "https://shop.test/u", oneClickUrl: "https://shop.test/o" }),
++      backInStock({ ...waitlistArgs, itemUrl: "https://shop.test/shop" }),
++      waitlistConfirmation({ ...waitlistArgs, email: "w@example.com" }),
++    ]) {
++      expect(msg.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
++      expect(msg.headers?.["List-Unsubscribe"]).toMatch(/^<https:\/\/shop\.test\/.+>$/);
++    }
++  });
++
++  it("escapes customer-controlled text in the html part", () => {
++    const html = partnershipAcknowledgement({ projectName: "<script>alert(1)</script>", responseHours: 48, supportEmail: "s@shop.test" }).html;
++    expect(html).not.toContain("<script>");
++    const contact = contactNotification({ name: "<b>x</b>", email: "e@x.test", orderNumber: null, subject: null, message: "<img src=x onerror=alert(1)>", adminUrl: "https://shop.test/admin/messages" }).html;
++    expect(contact).not.toMatch(/<img\b/i);
++    expect(contact).toContain("&lt;img src=x onerror=alert(1)&gt;");
++  });
++
++  it("renders the order confirmation's money and tracking link unchanged", () => {
++    const { html, text } = orderConfirmation(order);
++    for (const amount of ["$50.00", "$4.12", "$54.12"]) expect(html).toContain(amount);
++    expect(html).toContain('<a href="https://shop.test/track/NMO-ABC123?k=tok"');
++    expect(text).toContain("Total paid: $54.12");
++  });
++});
